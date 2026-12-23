@@ -80,3 +80,25 @@ export function useClosed() {
   const open = useCallback((id: string) => set((c) => c.filter((x) => x !== id)), []);
   return { closed, toggle, open };
 }
+
+export const LOOKS = [['ocean', 'Ocean'], ['cherry', 'Cherry'], ['forest', 'Forest'], ['grape', 'Grape'], ['capsule', 'Capsule'], ['ink', 'Ink']] as const;
+export const SHADES = [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']] as const;
+type Look = (typeof LOOKS)[number][0];
+type Shade = (typeof SHADES)[number][0];
+
+/** The colour theme. index.html applies the saved one before the page shows, so it never flashes the default. */
+export function useTheme() {
+  const [theme, set] = useState<{ look: Look; shade: Shade }>(() => {
+    let saved: { look?: string; shade?: string } = {};
+    try { saved = JSON.parse(localStorage.getItem('bcp.theme.v1') ?? '{}') ?? {}; } catch { /* use the defaults */ }
+    return { look: LOOKS.find(([id]) => id === saved.look)?.[0] ?? 'ocean', shade: SHADES.find(([id]) => id === saved.shade)?.[0] ?? 'auto' };
+  });
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.look = theme.look;
+    if (theme.shade === 'auto') delete root.dataset.theme; else root.dataset.theme = theme.shade;
+    try { localStorage.setItem('bcp.theme.v1', JSON.stringify(theme)); } catch { /* still works for this visit */ }
+  }, [theme]);
+  const setTheme = useCallback((patch: Partial<typeof theme>) => set((t) => ({ ...t, ...patch })), []);
+  return [theme, setTheme] as const;
+}

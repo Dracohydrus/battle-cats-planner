@@ -1,7 +1,7 @@
 import { memo, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { STEP_UP_ROLLS, daysBetween, effectiveNow, normalBanners, rareBanners, today, type Banner, type GameData } from './lib/data.ts';
 import { MAX_TARGETS, findKey, plan, planAll, positionLabel, type Find, type Outcome, type Tier, type Trip } from './lib/planner.ts';
-import { isSwitchedOn, switchBanner, useClosed, useMode, useSession } from './lib/session.ts';
+import { LOOKS, SHADES, isSwitchedOn, switchBanner, useClosed, useMode, useSession, useTheme } from './lib/session.ts';
 
 const TAG: Record<Tier, string> = { common: 'Common', rare: 'Rare', super: 'Super', uber: 'Uber', legend: 'Legend' };
 const COLORS = 8;
@@ -29,6 +29,27 @@ function Fold({ id, title, note, open, toggle, children }: { id: string; title: 
       </button></h2>
       <div id={`c-${id}`} hidden={!open}>{children}</div>
     </section>
+  );
+}
+
+function Theme() {
+  const [theme, setTheme] = useTheme();
+  return (
+    <>
+      <button className="look" popoverTarget="looks">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c1.3 0 2-.9 2-1.9 0-1.3-1-1.6-1-2.7 0-.8.7-1.4 1.6-1.4H17a4 4 0 0 0 4-4c0-4.5-4-8-9-8z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /><g fill="currentColor"><circle cx="7.5" cy="11.5" r="1.5" /><circle cx="11" cy="7.5" r="1.5" /><circle cx="15.5" cy="8.5" r="1.5" /></g></svg>
+        <span>Theme</span>
+      </button>
+      <div id="looks" className="looks" popover="auto" role="dialog" aria-label="Theme">
+        <fieldset><legend>Theme</legend><div className="opts">
+          {LOOKS.map(([id, text]) => <label key={id}><input type="radio" name="look" checked={theme.look === id} onChange={() => setTheme({ look: id })} /><span className="swatch" data-look={id} />{text}</label>)}
+        </div></fieldset>
+        <fieldset><legend>Light or dark</legend><div className="opts shades">
+          {SHADES.map(([id, text]) => <label key={id}><input type="radio" name="shade" checked={theme.shade === id} onChange={() => setTheme({ shade: id })} />{text}</label>)}
+        </div><p className="hint">Auto follows your device.</p></fieldset>
+        <button className="close" popoverTarget="looks" popoverTargetAction="hide">Done</button>
+      </div>
+    </>
   );
 }
 
@@ -61,7 +82,7 @@ export default function App() {
     <>
       <a className="skip" href="#main">Skip to content</a>
       <header className="top"><div className="wrap">
-        <h1>Battle Cats roll planner</h1>
+        <div className="head"><h1>Battle Cats roll planner</h1><Theme /></div>
         <p>Compare every banner at once, pick the cat you want and follow the route to it.</p>
         <div className="tabs" role="group" aria-label="Ticket type">
           <button aria-pressed={mode === 'rare'} onClick={() => setMode('rare')}>Rare tickets</button>

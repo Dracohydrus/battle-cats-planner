@@ -60,5 +60,6 @@ The daily **Update banners** action ran for real on 2026-12-23 and its current b
 
 - Plain, short wording. Works at 360px, in light and dark, and by keyboard. Keep axe at 0 violations.
 - Under 800px a fixed bottom bar jumps between Banners, Route, Cats and Tracks. Banners, Cats and Tracks fold (saved in `bcp.closed.v1`). Route and next roll never fold, because they hold the warnings.
+- Six colour themes, Ocean by default, each with light and dark, plus Light, Dark and Auto (`useTheme`, saved in `bcp.theme.v1`). A theme only sets the variables at the top of `styles.css`. Check every new one with axe in both shades. Warning and rarity colours are the same in all of them.
 - No game art, logos or characters. Text only.
 - Keep the credits in `NOTICE.md` and the footer.

@@ -5,6 +5,10 @@
     <title>Battle Cats roll planner</title>
     <meta name="viewport" content="width=device-width" />
     <meta name="description" content="Compare every Battle Cats banner on your seed at once, then follow the route to the cat you want." />
+    <script>
+      // Use the saved theme before anything shows. The rest is in useTheme.
+      try { const t = JSON.parse(localStorage.getItem('bcp.theme.v1')), d = document.documentElement.dataset; if (t) { d.look = t.look; if (t.shade !== 'auto') d.theme = t.shade; } } catch {}
+    </script>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preload" href="./data/banners.json" as="fetch" crossorigin />
   </head>
