@@ -1,7 +1,7 @@
 import { memo, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { STEP_UP_ROLLS, daysBetween, effectiveDay, normalBanners, rareBanners, today, type Banner, type GameData } from './lib/data.ts';
+import { STEP_UP_ROLLS, daysBetween, effectiveNow, normalBanners, rareBanners, today, type Banner, type GameData } from './lib/data.ts';
 import { findKey, plan, positionLabel, type Find, type Outcome, type Tier } from './lib/planner.ts';
-import { useClosed, useSession } from './lib/session.ts';
+import { isSwitchedOn, switchBanner, useClosed, useSession } from './lib/session.ts';
 
 const TAG: Record<Tier, string> = { common: 'Common', rare: 'Rare', super: 'Super', uber: 'Uber', legend: 'Legend' };
 const COLORS = 8;
@@ -39,9 +39,19 @@ export default function App() {
     fetch('./data/banners.json').then((r) => (r.ok ? r.json() : Promise.reject())).then(setData).catch(() => setFailed(true));
   };
   useEffect(load, []);
-  const now = data ? effectiveDay(data) : today();
+  const [clock, setClock] = useState(() => new Date().toISOString());
+  // Move on as soon as a banner starts or ends, so a page left open never shows an ended banner as on.
+  useEffect(() => {
+    if (!data) return;
+    const times = [...data.banners, ...(data.normal ?? [])].flatMap((b) => [b.start, b.end]);
+    const check = () => setClock((old) => { const at = new Date().toISOString(); return times.some((t) => t > old && t <= at) ? at : old; });
+    check();
+    const timer = setInterval(check, 15000);
+    return () => clearInterval(timer);
+  }, [data]);
+  const now = data ? effectiveNow(data, clock) : clock;
   const banners = useMemo(() => (data ? rareBanners(data, now) : []), [data, now]);
-  const silver = useMemo(() => normalBanners(data, today()), [data]);
+  const silver = useMemo(() => normalBanners(data, clock), [data, clock]);
   const age = data ? daysBetween(data.updated, today()) : 0;
   const name = (unit: string) => data?.cats[unit]?.[0] ?? unit;
 
@@ -88,7 +98,7 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
     requestAnimationFrame(() => { const el = document.getElementById(to); el?.scrollIntoView(); el?.focus({ preventScroll: true }); });
   };
   const isRare = id.includes('rare');
-  const isOn = (b: Banner) => defaults(b) !== s.flipped.includes(b.id);
+  const isOn = (b: Banner) => isSwitchedOn(b.id, defaults(b), s.flipped);
   // Numbers and colours stay with a banner whether or not it is switched on.
   const order = useMemo(() => new Map(banners.map((b, i) => [b.id, i])), [banners]);
   const selected = useMemo(() => banners.filter(isOn), [banners, s.flipped]); // eslint-disable-line
@@ -196,7 +206,7 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
               <fieldset key={when}><legend>{title}</legend>
                 {list.map((b) => (
                   <label key={b.id} className={`pickb${isOn(b) ? ' on' : ''}${b.when === 'soon' || b.when === 'off' ? ' away' : ''}`}>
-                    <input type="checkbox" checked={isOn(b)} onChange={() => update({ flipped: s.flipped.includes(b.id) ? s.flipped.filter((x) => x !== b.id) : [...s.flipped, b.id] })} />
+                    <input type="checkbox" checked={isOn(b)} onChange={() => update({ flipped: switchBanner(b.id, defaults(b), s.flipped) })} />
                     <Badge n={no(b)} /><span>{b.name}{b.live && <i className="live">On now</i>}{b.planner.guaranteed && <em>{isStepUp(b.planner.guaranteed.rolls) ? ' Step-up, 15th roll guaranteed' : ' 11th roll guaranteed'}</em>}<small>{b.detail}</small>{b.warning && <small>{b.warning}</small>}</span>
                   </label>
                 ))}

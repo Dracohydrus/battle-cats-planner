@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 // @ts-expect-error plain JavaScript shared with the data script
-import { normalSchedule } from '../../scripts/events.mjs';
-import { normalBanners } from './data.ts';
+import { instant, normalSchedule, rareTimes } from '../../scripts/events.mjs';
+import { normalBanners, rareBanners, type GameData } from './data.ts';
 import { NORMAL_BANNERS } from './normal.ts';
+import { isSwitchedOn, switchBanner } from './session.ts';
 
 const rates = Object.fromEntries(NORMAL_BANNERS.map((b) => [b.id, b.pools.map((p) => p.rate)]));
 /** Two 15-column pools after the 10 date columns, with the banner in the second one, as in the game's files. */
@@ -17,16 +18,42 @@ describe('silver banner dates', () => {
       ['[start]', row('20261107', '20261116', 3, FRUIT), row('20261218', '20261230', 65, EYE), row('20261218', '20261230', 65, EYE, '1')].join('\n'),
       row('20261218', '20270101', 65, EYE),
     ];
-    assert.deepEqual(normalSchedule(files, '2026-12-09', rates), [{ id: 'ce', start: '2026-12-18', end: '2027-01-01' }]);
+    assert.deepEqual(normalSchedule(files, '2026-12-09', rates), [{ id: 'ce', start: '2026-12-18T16:00:00.000Z', end: '2027-01-01T16:00:00.000Z' }]);
   });
   it('flags a banner whose rates no longer match ours', () => {
     assert.equal(normalSchedule([row('20261218', '20270101', 65, [500, 7000, 2000, 500, 0])], '2026-12-09', rates)[0].changed, true);
   });
   it('says which banners are running, and never guesses without dates', () => {
-    const normal = [{ id: 'ce', start: '2026-12-18', end: '2027-01-01' }, { id: 'cf', start: '2027-01-01', end: '2027-01-10' }];
+    const normal = [{ id: 'ce', start: instant('2026-12-18'), end: instant('2027-01-01') }, { id: 'cf', start: instant('2027-01-01'), end: instant('2027-01-10') }];
     const at = (now: string, data: Parameters<typeof normalBanners>[0] = { normal }) => normalBanners(data, now).map((b) => `${b.id}:${b.when}`).join(' ');
-    assert.equal(at('2026-12-23'), 'n:now np:now cf:soon ce:now lt:now ltg:now');
-    assert.equal(at('2027-01-05'), 'n:now np:now cf:now ce:off lt:now ltg:now');
-    assert.equal(at('2026-12-23', null), 'n:always np:always cf:always ce:always lt:always ltg:always');
+    assert.equal(at('2027-01-01T15:59:59.000Z'), 'n:now np:now cf:soon ce:now lt:now ltg:now');
+    assert.equal(at('2027-01-01T16:00:00.000Z'), 'n:now np:now cf:now ce:off lt:now ltg:now');
+    assert.equal(at('2026-12-23T00:00:00.000Z', null), 'n:always np:always cf:always ce:always lt:always ltg:always');
   });
+});
+
+describe('exact switch times', () => {
+  const eastern = (iso: string) => new Date(iso).toLocaleTimeString('en', { timeZone: 'America/New_York', hour: 'numeric' });
+  it('is 11am in winter and 12pm in summer in US Eastern time, and handles midnight', () => {
+    assert.equal(eastern(instant('2026-12-25', '1100')), '11 AM');
+    assert.equal(eastern(instant('2026-07-10', '1100')), '12 PM');
+    assert.equal(instant('20270101', '000'), '2027-01-01T05:00:00.000Z');
+    const cells = row('20261223', '20270101', 1089, [7000, 2500, 500, 0, 0], '1').split('\t'); cells[3] = '000';
+    assert.deepEqual([...rareTimes([cells.join('\t')])], [['2026-12-23_1089|2027-01-01', { start: '2026-12-23T16:00:00.000Z', end: '2027-01-01T05:00:00.000Z' }]]);
+  });
+  it('hands over between banners at that moment, and keeps only the newest special set', () => {
+    const b = (id: string, start: string, end: string, special?: 'platinum') => ({ id, series: null, text: id, start: instant(start), end: instant(end), rate: [7000, 2500, 500] as [number, number, number], rares: [1], supers: [2], ubers: [3], legends: [], ...(special && { special }) });
+    const data: GameData = { updated: '2026-12-20', cats: {}, banners: [b('a', '2026-12-18', '2026-12-21'), b('b', '2026-12-21', '2026-12-23'), b('p1', '2026-11-01', '2030-01-01', 'platinum'), b('p2', '2026-12-21', '2030-01-01', 'platinum')] };
+    const at = (now: string) => rareBanners(data, now).filter((x) => x.live).map((x) => x.id).join();
+    assert.equal(at('2026-12-21T15:59:59.000Z'), 'a,p1');
+    assert.equal(at('2026-12-21T16:00:00.000Z'), 'b,p2');
+  });
+});
+
+it('keeps a banner on when it was switched on before it started', () => {
+  const early = switchBanner('x', false, []);
+  assert.deepEqual([isSwitchedOn('x', false, early), isSwitchedOn('x', true, early)], [true, true]);
+  const off = switchBanner('x', true, early);
+  assert.deepEqual([isSwitchedOn('x', true, off), isSwitchedOn('x', true, switchBanner('x', true, off)), switchBanner('x', false, early)], [false, true, []]);
+  assert.equal(isSwitchedOn('x', false, ['x']), true);
 });

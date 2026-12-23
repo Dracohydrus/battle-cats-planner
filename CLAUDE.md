@@ -27,7 +27,7 @@ Cloudflare Pages project `battle-cats-planner`, at https://battle-cats-planner.p
 
 ## Rules that are easy to break
 
-- Silver (normal) roll rules come only from Ampuri. godfat doesn't do silver rolls; we only read Catfruit and Catseye dates from his copy of the game's event files (`scripts/events.mjs`). The other four are always on.
+- Silver (normal) roll rules come only from Ampuri. godfat doesn't do silver rolls; we only read Catfruit and Catseye times from his copy of the game's event files (`scripts/events.mjs`). The other four are always on.
 - Banners that aren't running stay visible, but must be clearly marked. If the dates are unknown, don't claim either way.
 - All six silver pools match Ampuri's data (last changed 2023). If the game's rates stop matching ours, the data script flags the banner and the page warns.
 - Positions are half steps: 0 = 1A, 1 = 1B, 2 = 2A. A roll moves 2. Each duplicate reroll step moves 1 more, which switches tracks.
@@ -37,7 +37,8 @@ Cloudflare Pages project `battle-cats-planner`, at https://battle-cats-planner.p
 - A guaranteed 11-roll is 10 normal rolls, then an uber picked with the next position's rarity seed. It moves 1 half step.
 - A step-up is 15 rolls (3 + 5 + 7) that must be done back to back: 14 normal rolls, then an uber picked the same way. If a banner is also marked guaranteed, 11 wins, as in godfat's code.
 - Platinum and legend tickets are only allowed as the last roll of a route.
-- Banner choices are stored as changes from the default (`flipped`), so new banners switch on by themselves.
+- Banner choices are stored as changes from the default (`flipped`), so new banners switch on by themselves. `+id` means switched on by hand, so a banner switched on early stays on when it starts.
+- Event times use a fixed UTC-5 clock all year (`instant` in `scripts/events.mjs`): 1100 is 11am Eastern in winter and 12pm in summer, as the owner sees in game. `bc-en.yaml` drops the times, so they come from the event files. A few banners end at midnight. The page shows times in the visitor's own zone and switches banners while open.
 - Keep the localStorage keys (`bcp.rare.v1`, `bcp.normal.v1`) working for people who already have saved seeds.
 
 ## Checking against godfat
@@ -50,9 +51,7 @@ The daily **Update banners** action ran for real on 2026-12-23 and its current b
 
 ## Known gaps
 
-- [ ] Banners switch by calendar date in the visitor's time zone. The game's exact switch time isn't used. godfat's raw `data/en/events/*.tsv` has times (mostly 1100), but `bc-en.yaml` drops them and the time zone they're in isn't confirmed.
 - [ ] `src/lib/series.ts` is a hand-kept name list. An unknown series uses godfat's banner name from the data, then the game's ad text.
-
 - [ ] Lucky Ticket (`lt`) and Lucky Ticket G (`ltg`) repeat items in their pools. When a reroll needs a second try, Ampuri's method (used here) can land on a slot it already removed; godfat's method removes it properly. They differ on about 3% of `ltg` rerolls and 0.1% of `lt` rerolls. The owner thinks Ampuri is right, so his method stays. Needs a real in-game roll to settle, so those banners show a caution. The other four normal banners give the same result either way.
 
 ## Style

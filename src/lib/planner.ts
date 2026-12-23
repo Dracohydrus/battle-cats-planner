@@ -29,7 +29,7 @@ export interface PlannerBanner {
   guaranteed?: { rolls: number; pick(seeds: number[], pos: number): Outcome };
   /** Special tickets are too valuable to spend just to move along the track. */
   finalOnly?: boolean;
-  /** ISO dates, used so a route never goes back to a banner that has ended. */
+  /** Exact ISO times, used so a route never goes back to a banner that has ended. */
   start?: string;
   end?: string;
 }
@@ -178,7 +178,7 @@ export function plan(
   for (let pos = 0; pos < limit; pos++) {
     for (const node of queue[pos].values()) {
       banners.forEach((banner, b) => {
-        if (banner.end && node.latest && banner.end < node.latest) return;
+        if (banner.end && node.latest && banner.end <= node.latest) return;
         const latest = banner.start && banner.start > node.latest ? banner.start : node.latest;
         const switches = node.switches + (node.banner >= 0 && node.banner !== b ? 1 : 0);
         const outcome = banner.roll(seeds, pos, node.last);

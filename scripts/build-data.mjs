@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as yaml from 'js-yaml';
 import { NORMAL_BANNERS } from '../src/lib/normal.ts';
-import { normalSchedule } from './events.mjs';
+import { instant, normalSchedule, rareTimes } from './events.mjs';
 import { mergeRepeats } from './merge.mjs';
 
 const SOURCE = 'https://gitlab.com/godfat/battle-cats-rolls/-/raw/master/build/bc-en.yaml';
@@ -21,10 +21,10 @@ async function load() {
   return response.text();
 }
 
-/** The newest event files. With a local yaml, uses the ones from the same copy of godfat's repo. */
+/** The game's event files, oldest first. With a local yaml, uses the ones from the same copy of godfat's repo. */
 async function loadEvents() {
   const read = async (dir) => {
-    const names = (await readdir(dir)).filter((n) => n.endsWith('.tsv')).sort().slice(-12);
+    const names = (await readdir(dir)).filter((n) => n.endsWith('.tsv')).sort();
     return Promise.all(names.map((n) => readFile(join(dir, n), 'utf8')));
   };
   if (file) return read(join(dirname(file), '../data/en/events'));
@@ -46,12 +46,21 @@ if (Object.keys(data?.cats ?? {}).length < 500 || Object.keys(data?.events ?? {}
 
 const today = day ?? new Date().toISOString().slice(0, 10);
 const cutoff = new Date(Date.parse(today) - 14 * 864e5).toISOString().slice(0, 10);
-const all = Object.entries(data.events).map(([key, e]) => ({ key, ...e, start: iso(e.start_on), end: iso(e.end_on) }));
+const now = day ? instant(day) : new Date().toISOString();
+const files = await loadEvents();
+const times = rareTimes(files);
+if (!times.size) throw new Error('The event files look empty, so nothing was written.');
+const all = Object.entries(data.events).map(([key, e]) => {
+  const [from, to] = [iso(e.start_on), iso(e.end_on)];
+  const exact = times.get(`${key}|${to}`);
+  if (!exact && to >= cutoff) console.log(`::warning::No exact times for ${key}, so 11:00 is assumed.`);
+  return { key, ...e, start: exact?.start ?? instant(from), end: exact?.end ?? instant(to) };
+});
 // Platinum and Legend capsules are listed as ending in 2030, so only the newest one that has started is real.
-const newest = (kind) => all.filter((e) => e.platinum === kind && e.start <= today).sort((a, b) => b.start.localeCompare(a.start))[0];
+const newest = (kind) => all.filter((e) => e.platinum === kind && e.start <= now).sort((a, b) => b.start.localeCompare(a.start))[0];
 const picked = [
   ...all.filter((e) => !e.platinum && e.end >= cutoff),
-  ...all.filter((e) => e.platinum && e.start > today),
+  ...all.filter((e) => e.platinum && e.start > now),
   ...['platinum', 'legend'].map(newest).filter(Boolean),
 ];
 
@@ -79,16 +88,8 @@ const banners = mergeRepeats(picked.flatMap((e) => {
 if (!banners.length) throw new Error('No banners found, so nothing was written.');
 
 const old = await readFile(OUT, 'utf8').then(JSON.parse).catch(() => null);
-// Rare banners matter most, so a problem here keeps the last known silver dates instead of stopping.
-let normal = old?.normal ?? [];
-try {
-  const files = await loadEvents();
-  if (!files.length) throw new Error('no event files');
-  normal = normalSchedule(files, cutoff, Object.fromEntries(NORMAL_BANNERS.map((b) => [b.id, b.pools.map((p) => p.rate)])));
-  for (const r of normal) if (r.changed) console.log(`::warning::The game changed the rates for silver banner ${r.id}. Update src/lib/normal.ts.`);
-} catch (error) {
-  console.log(`::warning::Kept the old silver banner dates: ${error.message}`);
-}
+const normal = normalSchedule(files, cutoff, Object.fromEntries(NORMAL_BANNERS.map((b) => [b.id, b.pools.map((p) => p.rate)])));
+for (const r of normal) if (r.changed) console.log(`::warning::The game changed the rates for silver banner ${r.id}. Update src/lib/normal.ts.`);
 const same = old && JSON.stringify([old.cats, old.banners, old.normal]) === JSON.stringify([cats, banners, normal]);
 if (same && Date.parse(today) - Date.parse(old.updated) < 4 * 864e5 && today >= old.updated) {
   console.log('No banner changes.');
