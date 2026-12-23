@@ -38,4 +38,4 @@ npm test
 
 Live at https://battle-cats-planner.pages.dev on Cloudflare Pages, deployed on every push to `main`. Build command `npm run build`, output folder `dist`.
 
-See [NOTICE.md](NOTICE.md) for credits.
+The code is under the [MIT licence](LICENSE). Game data and fonts have their own terms: see [NOTICE.md](NOTICE.md) for those and credits.

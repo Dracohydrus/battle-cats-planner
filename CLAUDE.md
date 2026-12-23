@@ -49,7 +49,6 @@ The daily **Update banners** action ran for real on 2026-12-23 and its current b
 
 - [ ] Banners switch by calendar date in the visitor's time zone. The game's exact switch time isn't used. godfat's raw `data/en/events/*.tsv` has times (mostly 1100), but `bc-en.yaml` drops them and the time zone they're in isn't confirmed.
 - [ ] `src/lib/series.ts` is a hand-kept name list. An unknown series uses godfat's banner name from the data, then the game's ad text.
-- [ ] No licence chosen for this code. The repo is already public, so pick one soon.
 
 ## Style
 
