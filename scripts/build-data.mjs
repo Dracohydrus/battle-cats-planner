@@ -3,6 +3,7 @@
 //   node scripts/build-data.mjs file.yaml 2025-10-23 use a local file and pretend it is that day
 import { readFile, writeFile } from 'node:fs/promises';
 import * as yaml from 'js-yaml';
+import { mergeRepeats } from './merge.mjs';
 
 const SOURCE = 'https://gitlab.com/godfat/battle-cats-rolls/-/raw/master/build/bc-en.yaml';
 const OUT = new URL('../public/data/banners.json', import.meta.url);
@@ -35,7 +36,7 @@ const picked = [
 
 const cats = {};
 const RARITY = { 2: 'rares', 3: 'supers', 4: 'ubers', 5: 'legends' };
-const banners = picked.flatMap((e) => {
+const banners = mergeRepeats(picked.flatMap((e) => {
   const gacha = data.gacha[e.id];
   if (!gacha) return [];
   // Order and repeats matter: the slot number picks the cat.
@@ -52,7 +53,7 @@ const banners = picked.flatMap((e) => {
     rate: [e.rare, e.supa, e.uber], ...pool,
     ...(e.guaranteed && { guaranteed: 11 }), ...(e.step_up && { stepUp: true }), ...(e.platinum && { special: e.platinum }),
   }];
-}).sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
+}));
 if (!banners.length) throw new Error('No banners found, so nothing was written.');
 
 const old = await readFile(OUT, 'utf8').then(JSON.parse).catch(() => null);

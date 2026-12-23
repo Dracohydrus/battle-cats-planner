@@ -19,7 +19,7 @@ A static page that compares every active Battle Cats banner on one seed and find
 - `src/lib/prng.ts`, `rare.ts`, `normal.ts`: roll rules, carried over from the older `battle-cats-seed-tracker` repo
 - `src/lib/planner.ts`: route search. `src/lib/data.ts`: JSON to banners. `src/lib/session.ts`: saved state
 - `src/App.tsx`, `src/styles.css`: the page
-- `scripts/build-data.mjs`, `.github/workflows/update-banners.yml`: daily data
+- `scripts/build-data.mjs`, `scripts/merge.mjs`, `.github/workflows/update-banners.yml`: daily data
 
 ## Rules that are easy to break
 
@@ -36,9 +36,10 @@ A static page that compares every active Battle Cats banner on one seed and find
 
 `https://bc.godfat.org/tracks?seed=<seed>&event=<banner id>&count=10`, with `&force_guaranteed=11` for guaranteed rolls. Banner ids are the `id` values in `public/data/banners.json`. Checked so far: seed 2263031574 on `2019-11-27_377` (rerolls and guaranteed, in the tests) and seed 1008806155 on `2025-10-23_939` (first 20 raw rolls, by hand).
 
+The daily **Update banners** action ran for real on 2026-12-23 and its current banners matched godfat's list.
+
 ## Known gaps
 
-- [ ] The committed banner data is from October 2025. Run the **Update banners** action and confirm it works; the download has never been run for real.
 - [ ] Step-up banners are flagged in the data (`stepUp`) but treated as normal rolls. godfat counts them as 15 rolls (3 + 5 + 7) with a guaranteed uber.
 - [ ] Banners switch by calendar date in the visitor's time zone. The game's exact switch time isn't used.
 - [ ] `src/lib/series.ts` is a hand-kept name list. An unknown series falls back to the game's ad text.
