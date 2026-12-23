@@ -28,3 +28,14 @@ export function useSession(key: string, seed: number) {
   }), []);
   return { session, update, move, undo };
 }
+
+/** Which sections are folded away. Shared by both ticket types, and kept apart from the saved seeds. */
+export function useClosed() {
+  const [closed, set] = useState<string[]>(() => {
+    try { const saved = JSON.parse(localStorage.getItem('bcp.closed.v1') ?? '[]'); return Array.isArray(saved) ? saved : []; } catch { return []; }
+  });
+  useEffect(() => { try { localStorage.setItem('bcp.closed.v1', JSON.stringify(closed)); } catch { /* still works for this visit */ } }, [closed]);
+  const toggle = useCallback((id: string) => set((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id])), []);
+  const open = useCallback((id: string) => set((c) => c.filter((x) => x !== id)), []);
+  return { closed, toggle, open };
+}

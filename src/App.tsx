@@ -1,7 +1,7 @@
-import { memo, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { STEP_UP_ROLLS, daysBetween, effectiveDay, normalBanners, rareBanners, today, type Banner, type GameData } from './lib/data.ts';
 import { findKey, plan, positionLabel, type Find, type Outcome, type Tier } from './lib/planner.ts';
-import { useSession } from './lib/session.ts';
+import { useClosed, useSession } from './lib/session.ts';
 
 const TAG: Record<Tier, string> = { common: 'Common', rare: 'Rare', super: 'Super', uber: 'Uber', legend: 'Legend' };
 const COLORS = 8;
@@ -16,6 +16,19 @@ const Badge = ({ n, name }: { n: number; name?: string }) => (
 const Star = ({ on }: { on: boolean }) => (
   <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>
 );
+
+/** A section that folds away. The contents stay in the page so their settings survive. */
+function Fold({ id, title, note, open, toggle, children }: { id: string; title: string; note?: string; open: boolean; toggle: (id: string) => void; children: ReactNode }) {
+  return (
+    <section id={id} tabIndex={-1} aria-labelledby={`h-${id}`}>
+      <h2 id={`h-${id}`}><button className="fold" aria-expanded={open} aria-controls={`c-${id}`} onClick={() => toggle(id)}>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        <span>{title}{note && <small> {note}</small>}</span>
+      </button></h2>
+      <div id={`c-${id}`} hidden={!open}>{children}</div>
+    </section>
+  );
+}
 
 export default function App() {
   const [mode, setMode] = useState<'rare' | 'normal'>('rare');
@@ -67,6 +80,13 @@ interface PlannerProps { id: string; seed: number; banners: Banner[]; name: (uni
 function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
   const { session: s, update, move, undo } = useSession(id, example);
   const [said, setSaid] = useState('');
+  const { closed, toggle, open } = useClosed();
+  const fold = (key: string) => ({ id: key, open: !closed.includes(key), toggle });
+  const jump = (to: string) => {
+    open(to);
+    // Wait for the section to unfold, or the page may be too short to scroll to it.
+    requestAnimationFrame(() => { const el = document.getElementById(to); el?.scrollIntoView(); el?.focus({ preventScroll: true }); });
+  };
   const isRare = id.includes('rare');
   const isOn = (b: Banner) => defaults(b) !== s.flipped.includes(b.id);
   // Numbers and colours stay with a banner whether or not it is switched on.
@@ -167,6 +187,8 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
           {s.example && <b>This is an example seed. </b>}
           {isRare ? <>Don’t know yours? <a href="https://bc-seek.godfat.org/seek">Find it with godfat’s seed seeker</a>. Your last cat matters because rolling the same rare twice in a row changes what you get.</> : 'Normal tickets use a different seed from rare tickets. Most items reroll if you get them twice in a row, but better ones on the item banners can repeat. Your routes already allow for this.'}
         </p>
+      </section>
+      <Fold {...fold('banners')} title="Banners" note={`${selected.length} on`}>
         <div className="banners">
           {groups.map(([when, title]) => {
             const list = banners.filter((b) => b.when === when);
@@ -182,14 +204,14 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
             );
           })}
         </div>
-      </section>
+      </Fold>
 
       {!s.seed || !active.length ? (
         <p className="empty">{!s.seed ? 'Enter your seed to see your rolls.' : 'Switch on at least one banner to see your rolls.'}</p>
       ) : (
         <>
           <div className="duo">
-            <section id="route" aria-labelledby="h-route">
+            <section id="route" tabIndex={-1} aria-labelledby="h-route">
               <h2 id="h-route">{s.goal ? `Route to ${name(s.goal.unit)}` : 'Your route'}</h2>
               {!s.goal && <p className="hint">Tap any cat below to get step-by-step rolls that end on it.</p>}
               {s.goal && !route && (
@@ -213,8 +235,17 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
               </ul>
             </section>
           </div>
+          <Fold {...fold('cats')} title="Best cats coming up">
           <Targets finds={finds} banners={active} all={banners} no={no} name={name} wanted={s.wanted} want={want} pick={pick} goalKey={goalKey} count={input.count} />
+          </Fold>
+          <Fold {...fold('tracks')} title="Every roll, side by side">
           <Tracks result={result} banners={active} no={no} name={name} count={input.count} pick={pick} goalKey={goalKey} wanted={s.wanted} route={route} />
+          </Fold>
+          <nav className="jump" aria-label="Sections">
+            {[['banners', 'Banners'], ['route', 'Route'], ['cats', 'Cats'], ['tracks', 'Tracks']].map(([to, text]) => (
+              <a key={to} href={`#${to}`} onClick={(e) => { e.preventDefault(); jump(to); }}>{text}</a>
+            ))}
+          </nav>
         </>
       )}
     </>
@@ -256,8 +287,7 @@ function Targets({ finds, banners, all, no, name, wanted, want, pick, goalKey, c
   const match = text.trim() && [...units.keys()].find((n) => n.includes(text.trim().toLowerCase()));
   const shown = more ? finds : finds.slice(0, 12);
   return (
-    <section aria-labelledby="h-finds">
-      <h2 id="h-finds">Best cats coming up</h2>
+    <>
       <p className="hint">Fewest rolls first, counting banner changes. Ubers, legends and anything you’ve starred.</p>
       <div className="wants">
         <form onSubmit={(e) => { e.preventDefault(); if (match) add(match); }}>
@@ -289,7 +319,7 @@ function Targets({ finds, banners, all, no, name, wanted, want, pick, goalKey, c
         ))}
       </ul>
       {finds.length > 12 && <button onClick={() => setMore(!more)}>{more ? 'Show fewer' : `Show all ${finds.length}`}</button>}
-    </section>
+    </>
   );
 }
 
@@ -327,14 +357,13 @@ const Tracks = memo(function Tracks({ result, banners, no, name, count, pick, go
     </td>
   );
   return (
-    <section aria-labelledby="h-tracks">
-      <h2 id="h-tracks">Every roll, side by side</h2>
+    <>
       <p className="hint">You start at 1A. Rolling the same rare twice in a row moves you to the other track. Numbers show which banners give a cat; no number means they all do. Crossed-out cats can’t be reached.</p>
       <label className="check"><input id="big" type="checkbox" checked={big} onChange={(e) => setBig(e.target.checked)} /> Only show ubers, legends and starred cats</label>
       <table>
         <thead><tr><th scope="col"><span className="sr">Roll</span></th><th scope="col">Track A</th><th scope="col">Track B</th></tr></thead>
         <tbody>{visible.map((r) => <tr key={r[0].pos}><th scope="row">{positionLabel(r[0].pos).slice(0, -1)}</th>{r.map(draw)}</tr>)}</tbody>
       </table>
-    </section>
+    </>
   );
 });

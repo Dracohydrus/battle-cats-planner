@@ -58,5 +58,6 @@ The daily **Update banners** action ran for real on 2026-12-23 and its current b
 ## Style
 
 - Plain, short wording. Works at 360px, in light and dark, and by keyboard. Keep axe at 0 violations.
+- Under 800px a fixed bottom bar jumps between Banners, Route, Cats and Tracks. Banners, Cats and Tracks fold (saved in `bcp.closed.v1`). Route and next roll never fold, because they hold the warnings.
 - No game art, logos or characters. Text only.
 - Keep the credits in `NOTICE.md` and the footer.

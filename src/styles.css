@@ -67,3 +67,11 @@ td{vertical-align:top;padding:3px 4px;border-bottom:1px solid var(--rule)}tbody 
 footer{margin-top:56px;padding-block:24px;color:var(--soft);border-top:1px solid var(--rule)}
 @media(max-width:560px){.line .badge{min-width:18px;height:18px;font-size:13px}.line{padding:3px 5px;font-size:15px;gap:5px}.line .who{max-width:42px}td{padding-inline:1px}.next .badge{align-self:start;margin-top:2px}}
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+.fold{display:flex;align-items:center;gap:8px;width:100%;padding:0;border:0;background:none;font:inherit;letter-spacing:inherit;text-align:left}.fold svg{flex:none;color:var(--link)}.fold[aria-expanded=true] svg{rotate:90deg}.fold small{font-size:16px;letter-spacing:0}
+section[tabindex]{scroll-margin-top:12px}section[tabindex]:focus{outline:none}
+.jump{display:none}
+@media(max-width:800px){
+  html{scroll-padding-bottom:64px}body{padding-bottom:calc(56px + env(safe-area-inset-bottom))}
+  .jump{display:flex;position:fixed;inset:auto 0 0;z-index:4;padding-bottom:env(safe-area-inset-bottom);background:var(--bg);border-top:2px solid var(--ink)}
+  .jump a{flex:1;display:grid;place-items:center;min-height:54px;font-weight:750;text-decoration:none}.jump a:focus-visible{outline-offset:-4px}
+}
