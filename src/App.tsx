@@ -38,7 +38,7 @@ export default function App() {
         <p>Compare every banner at once, pick the cat you want and follow the route to it.</p>
         <div className="tabs" role="group" aria-label="Ticket type">
           <button aria-pressed={mode === 'rare'} onClick={() => setMode('rare')}>Rare tickets</button>
-          <button aria-pressed={mode === 'normal'} onClick={() => setMode('normal')}>Normal tickets</button>
+          <button aria-pressed={mode === 'normal'} onClick={() => setMode('normal')}>Normal (silver) tickets</button>
         </div>
       </div></header>
       <main id="main" className="wrap">
@@ -53,7 +53,8 @@ export default function App() {
         {mode === 'normal' && <Planner key="normal" id="bcp.normal.v1" seed={872526618} banners={normalBanners} name={(u) => u} defaults={(b) => b.id === 'n' || b.id === 'ce'} />}
       </main>
       <footer className="wrap">
-        <p>Banner data comes from <a href="https://gitlab.com/godfat/battle-cats-rolls">godfat/battle-cats-rolls</a> (Apache 2.0). Normal ticket pools follow <a href="https://ampuri.github.io/bc-normal-seed-tracking/">Ampuri’s tracker</a>. A fan project, not affiliated with PONOS.</p>
+        <p><b>All the inspiration for this site came from <a href="https://bc.godfat.org/">godfat’s Battle Cats Rolls</a> and, for normal (silver) tickets, <a href="https://ampuri.github.io/bc-normal-seed-tracking/">Ampuri’s Normal Seed Tracker</a>.</b> Thank you both.</p>
+        <p>Banner data comes from <a href="https://gitlab.com/godfat/battle-cats-rolls">godfat/battle-cats-rolls</a> (Apache 2.0). Normal ticket pools and rules come from Ampuri’s tracker. A fan project, not affiliated with PONOS.</p>
       </footer>
     </>
   );

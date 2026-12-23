@@ -2,6 +2,8 @@
 
 Compare every active Battle Cats banner on your seed at once, pick the cat you want and follow the route to it.
 
+Inspired by [godfat's Battle Cats Rolls](https://bc.godfat.org/) and [Ampuri's Normal Seed Tracker](https://ampuri.github.io/bc-normal-seed-tracking/) for normal (silver) tickets.
+
 ## Why
 
 Existing trackers show one banner at a time, so comparing them is slow and it's easy to miss a roll. This one:

@@ -49,8 +49,11 @@ export function rareBanners(data: GameData, now: string): Banner[] {
   });
 }
 
+/** Ampuri's and godfat's reroll methods can disagree when a pool repeats an item. See Known gaps in CLAUDE.md. */
+const UNSURE = new Set(['lt', 'ltg']);
+
 export const normalBanners: Banner[] = NORMAL_BANNERS.map((def) => ({
-  id: def.id, name: def.name, detail: '', when: 'always',
+  id: def.id, name: def.name, detail: UNSURE.has(def.id) ? 'Repeat rolls may be off, so double-check' : '', when: 'always',
   units: [...new Set(def.pools.flatMap((p) => p.units))],
   rerollable: [...new Set(def.pools.filter((p) => p.reroll).flatMap((p) => p.units))],
   planner: normalBanner(def),

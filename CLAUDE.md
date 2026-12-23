@@ -50,6 +50,9 @@ The daily **Update banners** action ran for real on 2026-12-23 and its current b
 - [ ] Banners switch by calendar date in the visitor's time zone. The game's exact switch time isn't used. godfat's raw `data/en/events/*.tsv` has times (mostly 1100), but `bc-en.yaml` drops them and the time zone they're in isn't confirmed.
 - [ ] `src/lib/series.ts` is a hand-kept name list. An unknown series uses godfat's banner name from the data, then the game's ad text.
 
+- [ ] Lucky Ticket (`lt`) and Lucky Ticket G (`ltg`) repeat items in their pools. When a reroll needs a second try, Ampuri's method (used here) can land on a slot it already removed; godfat's method removes it properly. They differ on about 3% of `ltg` rerolls and 0.1% of `lt` rerolls. Needs a real in-game roll to settle, so those banners show a caution. The other four normal banners give the same result either way.
+- [ ] Normal banners show all the time, even when Catfruit or Catseye isn't running. All six pools match Ampuri's data (last changed 2023), and the rates match godfat's event files.
+
 ## Style
 
 - Plain, short wording. Works at 360px, in light and dark, and by keyboard. Keep axe at 0 violations.
