@@ -31,7 +31,15 @@ export function useSession(key: string, seed: number) {
     const start = { ...base, ...saved };
     return linked > 0 && linked !== start.seed ? { ...start, seed: linked >>> 0, last: '', goal: null, example: false } : start;
   });
-  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(session)); } catch { /* still works for this visit */ } }, [key, session]);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(session)); setSaved(true); } catch { setSaved(false); /* still works for this visit */ } }, [key, session]);
+  // A seed in the link is only for arriving. Left there, a reload would undo any rolls made since.
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (!key.includes('rare') || !url.searchParams.has('seed')) return;
+    url.searchParams.delete('seed');
+    history.replaceState(null, '', url);
+  }, [key]);
   const update = useCallback((patch: Partial<Session>) => set((s) => ({ ...s, ...patch })), []);
   const move = useCallback((to: number, last: string, goal?: Goal | null) =>
     set((s) => ({ ...s, seed: to, last, example: false, goal: goal === undefined ? s.goal : goal, history: [...s.history, { seed: s.seed, last: s.last }].slice(-50) })), []);
@@ -39,7 +47,17 @@ export function useSession(key: string, seed: number) {
     const back = s.history[s.history.length - 1];
     return back ? { ...s, ...back, history: s.history.slice(0, -1) } : s;
   }), []);
-  return { session, update, move, undo };
+  return { session, saved, update, move, undo };
+}
+
+type Mode = 'rare' | 'normal';
+/** The ticket tab you were last on. A link with a rare seed always opens rare tickets. */
+export function useMode() {
+  const [mode, set] = useState<Mode>(() => {
+    try { return !new URLSearchParams(location.search).has('seed') && localStorage.getItem('bcp.mode.v1') === 'normal' ? 'normal' : 'rare'; } catch { return 'rare'; }
+  });
+  useEffect(() => { try { localStorage.setItem('bcp.mode.v1', mode); } catch { /* still works for this visit */ } }, [mode]);
+  return [mode, set] as const;
 }
 
 /** Which sections are folded away. Shared by both ticket types, and kept apart from the saved seeds. */

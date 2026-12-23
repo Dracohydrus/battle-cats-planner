@@ -39,7 +39,7 @@ Cloudflare Pages project `battle-cats-planner`, at https://battle-cats-planner.p
 - Platinum and legend tickets are only allowed as the last roll of a route.
 - Banner choices are stored as changes from the default (`flipped`), so new banners switch on by themselves. `+id` means switched on by hand, so a banner switched on early stays on when it starts.
 - Event times use a fixed UTC-5 clock all year (`instant` in `scripts/events.mjs`): 1100 is 11am Eastern in winter and 12pm in summer, as the owner sees in game. `bc-en.yaml` drops the times, so they come from the event files. A few banners end at midnight. The page shows times in the visitor's own zone and switches banners while open.
-- Keep the localStorage keys (`bcp.rare.v1`, `bcp.normal.v1`) working for people who already have saved seeds.
+- Keep the localStorage keys (`bcp.rare.v1`, `bcp.normal.v1`) working for people who already have saved seeds. `?seed=` in a link is removed after it's read, so a reload keeps the newest seed. `bcp.mode.v1` holds the last ticket tab.
 
 ## Checking against godfat
 

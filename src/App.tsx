@@ -1,7 +1,7 @@
 import { memo, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { STEP_UP_ROLLS, daysBetween, effectiveNow, normalBanners, rareBanners, today, type Banner, type GameData } from './lib/data.ts';
 import { findKey, plan, positionLabel, type Find, type Outcome, type Tier } from './lib/planner.ts';
-import { isSwitchedOn, switchBanner, useClosed, useSession } from './lib/session.ts';
+import { isSwitchedOn, switchBanner, useClosed, useMode, useSession } from './lib/session.ts';
 
 const TAG: Record<Tier, string> = { common: 'Common', rare: 'Rare', super: 'Super', uber: 'Uber', legend: 'Legend' };
 const COLORS = 8;
@@ -31,7 +31,7 @@ function Fold({ id, title, note, open, toggle, children }: { id: string; title: 
 }
 
 export default function App() {
-  const [mode, setMode] = useState<'rare' | 'normal'>('rare');
+  const [mode, setMode] = useMode();
   const [data, setData] = useState<GameData | null>(null);
   const [failed, setFailed] = useState(false);
   const load = () => {
@@ -88,7 +88,7 @@ export default function App() {
 interface PlannerProps { id: string; seed: number; banners: Banner[]; name: (unit: string) => string; defaults: (b: Banner) => boolean }
 
 function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
-  const { session: s, update, move, undo } = useSession(id, example);
+  const { session: s, saved, update, move, undo } = useSession(id, example);
   const [said, setSaid] = useState('');
   const { closed, toggle, open } = useClosed();
   const fold = (key: string) => ({ id: key, open: !closed.includes(key), toggle });
@@ -194,7 +194,7 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
           <button onClick={() => { undo(); setSaid('Went back one step.'); }} disabled={!s.history.length}>Undo last move</button>
         </div>
         <p id="seedhelp" className="hint">
-          {s.example && <b>This is an example seed. </b>}
+          {s.example ? <b>This is an example seed. </b> : saved ? <b>Saved on this device, so you can pick up where you left off. </b> : <b>Your browser isn’t saving your seed, so write it down before you leave. </b>}
           {isRare ? <>Don’t know yours? <a href="https://bc-seek.godfat.org/seek">Find it with godfat’s seed seeker</a>. Your last cat matters because rolling the same rare twice in a row changes what you get.</> : 'Normal tickets use a different seed from rare tickets. Most items reroll if you get them twice in a row, but better ones on the item banners can repeat. Your routes already allow for this.'}
         </p>
       </section>
