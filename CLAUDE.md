@@ -23,10 +23,13 @@ Cloudflare Pages project `battle-cats-planner`, at https://battle-cats-planner.p
 - `src/lib/prng.ts`, `rare.ts`, `normal.ts`: roll rules, carried over from the older `battle-cats-seed-tracker` repo
 - `src/lib/planner.ts`: route search. `src/lib/data.ts`: JSON to banners. `src/lib/session.ts`: saved state
 - `src/App.tsx`, `src/styles.css`: the page
-- `scripts/build-data.mjs`, `scripts/merge.mjs`, `.github/workflows/update-banners.yml`: daily data
+- `scripts/build-data.mjs`, `scripts/merge.mjs`, `scripts/events.mjs`, `.github/workflows/update-banners.yml`: daily data
 
 ## Rules that are easy to break
 
+- Silver (normal) roll rules come only from Ampuri. godfat doesn't do silver rolls; we only read Catfruit and Catseye dates from his copy of the game's event files (`scripts/events.mjs`). The other four are always on.
+- Banners that aren't running stay visible, but must be clearly marked. If the dates are unknown, don't claim either way.
+- All six silver pools match Ampuri's data (last changed 2023). If the game's rates stop matching ours, the data script flags the banner and the page warns.
 - Positions are half steps: 0 = 1A, 1 = 1B, 2 = 2A. A roll moves 2. Each duplicate reroll step moves 1 more, which switches tracks.
 - "Enter this seed next" is the last seed used, not the next one.
 - Only a repeated **rare** rerolls on rare banners, and the last cat carries over between banners.
@@ -50,8 +53,7 @@ The daily **Update banners** action ran for real on 2026-12-23 and its current b
 - [ ] Banners switch by calendar date in the visitor's time zone. The game's exact switch time isn't used. godfat's raw `data/en/events/*.tsv` has times (mostly 1100), but `bc-en.yaml` drops them and the time zone they're in isn't confirmed.
 - [ ] `src/lib/series.ts` is a hand-kept name list. An unknown series uses godfat's banner name from the data, then the game's ad text.
 
-- [ ] Lucky Ticket (`lt`) and Lucky Ticket G (`ltg`) repeat items in their pools. When a reroll needs a second try, Ampuri's method (used here) can land on a slot it already removed; godfat's method removes it properly. They differ on about 3% of `ltg` rerolls and 0.1% of `lt` rerolls. Needs a real in-game roll to settle, so those banners show a caution. The other four normal banners give the same result either way.
-- [ ] Normal banners show all the time, even when Catfruit or Catseye isn't running. All six pools match Ampuri's data (last changed 2023), and the rates match godfat's event files.
+- [ ] Lucky Ticket (`lt`) and Lucky Ticket G (`ltg`) repeat items in their pools. When a reroll needs a second try, Ampuri's method (used here) can land on a slot it already removed; godfat's method removes it properly. They differ on about 3% of `ltg` rerolls and 0.1% of `lt` rerolls. The owner thinks Ampuri is right, so his method stays. Needs a real in-game roll to settle, so those banners show a caution. The other four normal banners give the same result either way.
 
 ## Style
 

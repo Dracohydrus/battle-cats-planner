@@ -1,8 +1,13 @@
 // Turns the public bc-en.yaml from godfat/battle-cats-rolls into the small JSON file the site loads.
 //   node scripts/build-data.mjs                      fetch the latest data
 //   node scripts/build-data.mjs file.yaml 2025-10-23 use a local file and pretend it is that day
-import { readFile, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import * as yaml from 'js-yaml';
+import { NORMAL_BANNERS } from '../src/lib/normal.ts';
+import { normalSchedule } from './events.mjs';
 import { mergeRepeats } from './merge.mjs';
 
 const SOURCE = 'https://gitlab.com/godfat/battle-cats-rolls/-/raw/master/build/bc-en.yaml';
@@ -14,6 +19,22 @@ async function load() {
   const response = await fetch(SOURCE);
   if (!response.ok) throw new Error(`Could not fetch the game data: HTTP ${response.status}`);
   return response.text();
+}
+
+/** The newest event files. With a local yaml, uses the ones from the same copy of godfat's repo. */
+async function loadEvents() {
+  const read = async (dir) => {
+    const names = (await readdir(dir)).filter((n) => n.endsWith('.tsv')).sort().slice(-12);
+    return Promise.all(names.map((n) => readFile(join(dir, n), 'utf8')));
+  };
+  if (file) return read(join(dirname(file), '../data/en/events'));
+  const dir = await mkdtemp(join(tmpdir(), 'bcp-'));
+  try {
+    const git = (...args) => execFileSync('git', args, { stdio: ['ignore', 'ignore', 'inherit'], timeout: 120000 });
+    git('clone', '--quiet', '--depth=1', '--filter=blob:none', '--sparse', 'https://gitlab.com/godfat/battle-cats-rolls.git', dir);
+    git('-C', dir, 'sparse-checkout', 'set', 'data/en/events');
+    return await read(join(dir, 'data/en/events'));
+  } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
 const iso = (d) => (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10);
@@ -58,11 +79,21 @@ const banners = mergeRepeats(picked.flatMap((e) => {
 if (!banners.length) throw new Error('No banners found, so nothing was written.');
 
 const old = await readFile(OUT, 'utf8').then(JSON.parse).catch(() => null);
-const same = old && JSON.stringify([old.cats, old.banners]) === JSON.stringify([cats, banners]);
+// Rare banners matter most, so a problem here keeps the last known silver dates instead of stopping.
+let normal = old?.normal ?? [];
+try {
+  const files = await loadEvents();
+  if (!files.length) throw new Error('no event files');
+  normal = normalSchedule(files, cutoff, Object.fromEntries(NORMAL_BANNERS.map((b) => [b.id, b.pools.map((p) => p.rate)])));
+  for (const r of normal) if (r.changed) console.log(`::warning::The game changed the rates for silver banner ${r.id}. Update src/lib/normal.ts.`);
+} catch (error) {
+  console.log(`::warning::Kept the old silver banner dates: ${error.message}`);
+}
+const same = old && JSON.stringify([old.cats, old.banners, old.normal]) === JSON.stringify([cats, banners, normal]);
 if (same && Date.parse(today) - Date.parse(old.updated) < 4 * 864e5 && today >= old.updated) {
   console.log('No banner changes.');
   process.exit(0);
 }
-const body = JSON.stringify({ updated: today, cats, banners });
+const body = JSON.stringify({ updated: today, cats, banners, normal });
 await writeFile(OUT, body);
 console.log(`${banners.length} banners, ${Object.keys(cats).length} cats, ${(body.length / 1024).toFixed(0)} KB${old ? ` (was ${old.banners.length} banners)` : ''}`);

@@ -7,10 +7,16 @@ export interface RawBanner {
   rares: number[]; supers: number[]; ubers: number[]; legends: number[];
   guaranteed?: number; stepUp?: boolean; special?: 'platinum' | 'legend';
 }
-export interface GameData { updated: string; cats: Record<string, string[]>; banners: RawBanner[] }
+/** When a silver banner that comes and goes is running. */
+export interface NormalRun { id: string; start: string; end: string; changed?: boolean }
+export interface GameData { updated: string; cats: Record<string, string[]>; banners: RawBanner[]; normal?: NormalRun[] }
 
 export interface Banner {
-  id: string; name: string; detail: string; when: 'now' | 'soon' | 'special' | 'always';
+  id: string; name: string; detail: string; when: 'now' | 'soon' | 'special' | 'always' | 'off';
+  /** Can be rolled right now. */
+  live: boolean;
+  /** Why results on this banner might be wrong. */
+  warning?: string;
   units: string[]; rerollable: string[]; planner: PlannerBanner;
 }
 
@@ -33,12 +39,12 @@ export function rareBanners(data: GameData, now: string): Banner[] {
   const rank = (b: RawBanner) => (b.special ? 2 : b.start <= now ? 0 : 1);
   return data.banners.filter((b) => b.special || b.end >= now).sort((a, b) => rank(a) - rank(b)).map((b) => {
     const when = b.special ? 'special' : b.start <= now ? 'now' : 'soon';
-    const ends = b.end === now ? 'last day' : `ends ${day(b.end)}`;
+    const ends = b.end === now ? 'last day, so check it’s still on' : `ends ${day(b.end)}`;
     return {
       id: b.id,
       name: (b.series != null && SERIES[b.series]) || b.text,
-      detail: when === 'special' ? (b.special === 'platinum' ? 'Uses platinum tickets' : 'Uses legend tickets') : when === 'now' ? ends : `starts ${day(b.start)}, ${ends}`,
-      when,
+      detail: when === 'special' ? `Uses ${b.special} tickets${b.start > now ? `, starts ${day(b.start)}` : ''}` : when === 'now' ? ends : `starts ${day(b.start)}, ${ends}`,
+      when, live: b.start <= now,
       units: [...new Set([...b.legends, ...b.ubers, ...b.supers, ...b.rares])].map(String),
       rerollable: [...new Set(b.rares)].map(String),
       planner: rareBanner({
@@ -52,9 +58,23 @@ export function rareBanners(data: GameData, now: string): Banner[] {
 /** Ampuri's and godfat's reroll methods can disagree when a pool repeats an item. See Known gaps in CLAUDE.md. */
 const UNSURE = new Set(['lt', 'ltg']);
 
-export const normalBanners: Banner[] = NORMAL_BANNERS.map((def) => ({
-  id: def.id, name: def.name, detail: UNSURE.has(def.id) ? 'Repeat rolls may be off, so double-check' : '', when: 'always',
-  units: [...new Set(def.pools.flatMap((p) => p.units))],
-  rerollable: [...new Set(def.pools.filter((p) => p.reroll).flatMap((p) => p.units))],
-  planner: normalBanner(def),
-}));
+const TIMED = new Set(['cf', 'ce']);
+
+/** Without banner data the dates are unknown, so nothing is marked as running or not. */
+export function normalBanners(data: Pick<GameData, 'normal'> | null, now: string): Banner[] {
+  return NORMAL_BANNERS.map((def) => {
+    const known = !!data?.normal;
+    const run = data?.normal?.filter((r) => r.id === def.id && r.end >= now).sort((a, b) => a.start.localeCompare(b.start))[0];
+    const timed = TIMED.has(def.id);
+    const when = !known ? 'always' : !timed || (run && run.start <= now) ? 'now' : run ? 'soon' : 'off';
+    const ends = run && (run.end === now ? 'last day, so check it’s still on' : `ends ${day(run.end)}`);
+    const dates = !known ? (timed ? 'Not always on, so check your game' : '') : !timed ? 'Always on' : when === 'now' ? ends! : when === 'soon' ? `starts ${day(run!.start)}, ${ends}` : 'Not running now';
+    const warning = run?.changed ? 'The game changed this banner, so results may be wrong' : UNSURE.has(def.id) ? 'Repeat rolls may be off, so double-check' : '';
+    return {
+      id: def.id, name: def.name, detail: dates, warning, when, live: when === 'now',
+      units: [...new Set(def.pools.flatMap((p) => p.units))],
+      rerollable: [...new Set(def.pools.filter((p) => p.reroll).flatMap((p) => p.units))],
+      planner: { ...normalBanner(def), start: run?.start, end: run?.end },
+    };
+  });
+}

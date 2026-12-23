@@ -6,6 +6,7 @@ import { useSession } from './lib/session.ts';
 const TAG: Record<Tier, string> = { common: 'Common', rare: 'Rare', super: 'Super', uber: 'Uber', legend: 'Legend' };
 const COLORS = 8;
 const times = (n: number) => (n === 1 ? 'once' : `${n} times`);
+const AWAY: Partial<Record<Banner['when'], string>> = { soon: ', not started yet', off: ', not running now' };
 const isStepUp = (rolls?: number) => rolls === STEP_UP_ROLLS;
 const rollsText = (n: number) => `${n} roll${n === 1 ? '' : 's'}`;
 
@@ -27,6 +28,7 @@ export default function App() {
   useEffect(load, []);
   const now = data ? effectiveDay(data) : today();
   const banners = useMemo(() => (data ? rareBanners(data, now) : []), [data, now]);
+  const silver = useMemo(() => normalBanners(data, today()), [data]);
   const age = data ? daysBetween(data.updated, today()) : 0;
   const name = (unit: string) => data?.cats[unit]?.[0] ?? unit;
 
@@ -42,7 +44,7 @@ export default function App() {
         </div>
       </div></header>
       <main id="main" className="wrap">
-        {mode === 'rare' && age > 6 && (
+        {age > 6 && (
           <p className="notice" role="status">
             <b>Banner data is from {new Date(`${data!.updated}T00:00`).toLocaleDateString('en', { dateStyle: 'medium' })}.</b> Check the banners match your game before you roll.
           </p>
@@ -50,7 +52,7 @@ export default function App() {
         {mode === 'rare' && failed && <p className="notice" role="alert"><b>The banners didn’t load.</b> Check your connection. <button className="link" onClick={load}>Load again</button></p>}
         {mode === 'rare' && !data && !failed && <p role="status">Loading banners…</p>}
         {mode === 'rare' && data && <Planner key="rare" id="bcp.rare.v1" seed={1008806155} banners={banners} name={name} defaults={(b) => b.when === 'now'} />}
-        {mode === 'normal' && <Planner key="normal" id="bcp.normal.v1" seed={872526618} banners={normalBanners} name={(u) => u} defaults={(b) => b.id === 'n' || b.id === 'ce'} />}
+        {mode === 'normal' && <Planner key="normal" id="bcp.normal.v1" seed={872526618} banners={silver} name={(u) => u} defaults={(b) => b.id === 'n' || b.id === 'ce'} />}
       </main>
       <footer className="wrap">
         <p><b>All the inspiration for this site came from <a href="https://bc.godfat.org/">godfat’s Battle Cats Rolls</a> and, for normal (silver) tickets, <a href="https://ampuri.github.io/bc-normal-seed-tracking/">Ampuri’s Normal Seed Tracker</a>.</b> Thank you both.</p>
@@ -136,7 +138,7 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
     return [...seen.values()].sort((a, b) => a[1].rolls - b[1].rolls || a[1].pos - b[1].pos);
   }, [result, s.wanted, active]);
 
-  const groups = [['now', 'On now'], ['always', 'Banners'], ['special', 'Special tickets'], ['soon', 'Coming up']] as const;
+  const groups = [['now', 'On now'], ['always', 'Banners'], ['special', 'Special tickets'], ['soon', 'Coming up'], ['off', 'Not running now']] as const;
   const lastOptions = useMemo(() => [...new Set(banners.flatMap((b) => b.rerollable))].sort((a, b) => name(a).localeCompare(name(b))), [banners]); // eslint-disable-line
 
   return (
@@ -163,7 +165,7 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
         </div>
         <p id="seedhelp" className="hint">
           {s.example && <b>This is an example seed. </b>}
-          {isRare ? <>Don’t know yours? <a href="https://bc-seek.godfat.org/seek">Find it with godfat’s seed seeker</a>. Your last cat matters because rolling the same rare twice in a row changes what you get.</> : 'Normal tickets use a different seed from rare tickets.'}
+          {isRare ? <>Don’t know yours? <a href="https://bc-seek.godfat.org/seek">Find it with godfat’s seed seeker</a>. Your last cat matters because rolling the same rare twice in a row changes what you get.</> : 'Normal tickets use a different seed from rare tickets. Most items reroll if you get them twice in a row, but better ones on the item banners can repeat. Your routes already allow for this.'}
         </p>
         <div className="banners">
           {groups.map(([when, title]) => {
@@ -171,9 +173,9 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
             return list.length > 0 && (
               <fieldset key={when}><legend>{title}</legend>
                 {list.map((b) => (
-                  <label key={b.id} className={`pickb${isOn(b) ? ' on' : ''}`}>
+                  <label key={b.id} className={`pickb${isOn(b) ? ' on' : ''}${b.when === 'soon' || b.when === 'off' ? ' away' : ''}`}>
                     <input type="checkbox" checked={isOn(b)} onChange={() => update({ flipped: s.flipped.includes(b.id) ? s.flipped.filter((x) => x !== b.id) : [...s.flipped, b.id] })} />
-                    <Badge n={no(b)} /><span>{b.name}{b.planner.guaranteed && <em>{isStepUp(b.planner.guaranteed.rolls) ? ' Step-up, 15th roll guaranteed' : ' 11th roll guaranteed'}</em>}<small>{b.detail}</small></span>
+                    <Badge n={no(b)} /><span>{b.name}{b.live && <i className="live">On now</i>}{b.planner.guaranteed && <em>{isStepUp(b.planner.guaranteed.rolls) ? ' Step-up, 15th roll guaranteed' : ' 11th roll guaranteed'}</em>}<small>{b.detail}</small>{b.warning && <small>{b.warning}</small>}</span>
                   </label>
                 ))}
               </fieldset>
@@ -231,6 +233,7 @@ function Route({ route, banners, no, name, onDone, onClear }: { route: Find; ban
           return (
             <li key={i}>
               <p><Badge n={no(b)} /> <b>{leg.guaranteed ? (isStepUp(leg.rolls) ? `Do all 3 step-up rolls (3, 5, then 7) on ${b.name}` : `Do one 11-roll on ${b.name}`) : `Roll ${times(leg.rolls)} on ${b.name}`}</b>{b.when !== 'now' && b.detail && <small> ({b.detail})</small>}</p>
+              {b.warning && <p className="hint">{b.warning}.</p>}
               {leg.guaranteed && isStepUp(leg.rolls) && <p className="hint">Start from step 1 and don’t roll anything else in between, or you’ll lose this route.</p>}
               {steps.length <= 12 ? <p className="gets">You’ll get {steps.map((x, j) => got(x, j, steps.length))}</p> : (
                 <details className="gets"><summary>You’ll get {steps.length} cats, ending on {name(end.unit)}</summary>{steps.map((x, j) => got(x, j, steps.length))}</details>
@@ -279,7 +282,7 @@ function Targets({ finds, banners, all, no, name, wanted, want, pick, goalKey, c
             <button className={`star${wanted.includes(f.outcome.unit) ? ' on' : ''}`} aria-pressed={wanted.includes(f.outcome.unit)} aria-label={`Star ${name(f.outcome.unit)}`} onClick={() => want(f.outcome.unit)}><Star on={wanted.includes(f.outcome.unit)} /></button>
             <button className="find" onClick={() => pick(key)}>
               <b>{name(f.outcome.unit)}</b><span className={`tag ${f.outcome.tier}`}>{TAG[f.outcome.tier]}</span>
-              <span className="from"><Badge n={no(banners[f.banner])} /> {banners[f.banner].name}{f.guaranteed && (isStepUp(banners[f.banner].planner.guaranteed?.rolls) ? ', step-up' : ', 11-roll')}</span>
+              <span className="from"><Badge n={no(banners[f.banner])} /> {banners[f.banner].name}{AWAY[banners[f.banner].when]}{f.guaranteed && (isStepUp(banners[f.banner].planner.guaranteed?.rolls) ? ', step-up' : ', 11-roll')}</span>
               <span className="n">{rollsText(f.rolls)}</span>
             </button>
           </li>
