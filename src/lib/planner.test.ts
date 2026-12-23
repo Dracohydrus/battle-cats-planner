@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { findKey, normalBanner, plan, positionLabel, rareBanner } from './planner.ts';
+import { STEP_UP_ROLLS, guaranteedRolls } from './data.ts';
 import { buildBannerDraws, type BannerPool } from './rare.ts';
 import { NORMAL_BANNERS, buildNormalBannerDraws } from './normal.ts';
 
@@ -61,6 +62,32 @@ describe('guaranteed 11 rolls, checked against godfat', () => {
   it('2A gives Mighty Bomburr and continues at 12B', () => {
     const o = from(2);
     assert.deepEqual([o.unit, positionLabel(o.next), o.seedAfter], ['307', '12B', 2645304107]);
+  });
+});
+
+// From godfat's own engine, forced to 15 rolls on 2019-11-27_377 (force_guaranteed=15 on the site).
+describe('step-up, 3 + 5 + 7 rolls ending on a guaranteed uber', () => {
+  const stepUp = rareBanner({ id: 'step', pool: POOL, guaranteedRolls: STEP_UP_ROLLS });
+  const { seeds, finds } = plan([stepUp], SEED, 40);
+  const expected = [
+    ['1A', '418', '17A', 2561219750], ['1B', '356', '16A', 3349766701], ['2A', '356', '16B', 2952869851], ['2B', '418', '17A', 2561219750],
+    ['3A', '305', '17B', 2074181944], ['3B', '306', '18A', 435889403], ['4A', '356', '18B', 1078000201], ['4B', '356', '19A', 2783933901],
+    ['5A', '305', '19B', 862318694], ['5B', '307', '20A', 906000082],
+  ];
+  it('matches godfat from every start', () => {
+    assert.deepEqual(expected.map((_, start) => {
+      let pos = start; let last = '';
+      for (let i = 1; i < 15; i++) { const o = stepUp.roll(seeds, pos, last); pos = o.next; last = o.lastKey; }
+      const o = stepUp.guaranteed!.pick(seeds, pos);
+      return [positionLabel(start), o.unit, positionLabel(o.next), o.seedAfter];
+    }), expected);
+  });
+  it('counts as 15 rolls in one go', () => {
+    const f = [...finds.values()].map((make) => make()).find((x) => x.guaranteed && x.pos === 0)!;
+    assert.deepEqual([f.outcome.unit, f.rolls, f.legs], ['418', 15, [{ banner: 0, rolls: 15, guaranteed: true }]]);
+  });
+  it('is only used for step-up banners', () => {
+    assert.deepEqual([guaranteedRolls({ stepUp: true }), guaranteedRolls({ guaranteed: 11 }), guaranteedRolls({ guaranteed: 11, stepUp: true }), guaranteedRolls({})], [15, 11, 11, undefined]);
   });
 });
 

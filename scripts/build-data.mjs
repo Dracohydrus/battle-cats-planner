@@ -49,7 +49,8 @@ const banners = mergeRepeats(picked.flatMap((e) => {
     cats[id] = cat.name;
   }
   return [{
-    id: e.key, series: gacha.series_id ?? null, text: e.name, start: e.start, end: e.end,
+    // godfat names most banners; the game itself only has ad text.
+    id: e.key, series: gacha.series_id ?? null, text: gacha.name || e.name, start: e.start, end: e.end,
     rate: [e.rare, e.supa, e.uber], ...pool,
     ...(e.guaranteed && { guaranteed: 11 }), ...(e.step_up && { stepUp: true }), ...(e.platinum && { special: e.platinum }),
   }];

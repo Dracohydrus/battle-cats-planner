@@ -36,6 +36,6 @@ npm test
 
 ## Hosting
 
-Cloudflare Pages. Build command `npm run build`, output folder `dist`.
+Live at https://battle-cats-planner.pages.dev on Cloudflare Pages, deployed on every push to `main`. Build command `npm run build`, output folder `dist`.
 
 See [NOTICE.md](NOTICE.md) for credits.

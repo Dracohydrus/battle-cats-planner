@@ -2,7 +2,7 @@ import { normalBanner, rareBanner, type PlannerBanner } from './planner.ts';
 import { NORMAL_BANNERS } from './normal.ts';
 import { SERIES } from './series.ts';
 
-interface RawBanner {
+export interface RawBanner {
   id: string; series: number | null; text: string; start: string; end: string; rate: [number, number, number];
   rares: number[]; supers: number[]; ubers: number[]; legends: number[];
   guaranteed?: number; stepUp?: boolean; special?: 'platinum' | 'legend';
@@ -24,6 +24,11 @@ export function effectiveDay(data: GameData, now = today()) {
   return live ? now : data.updated;
 }
 
+/** Step-up is 3, then 5, then 7 rolls, and the very last one is a guaranteed uber. */
+export const STEP_UP_ROLLS = 15;
+/** Same order as godfat: a plain guaranteed banner wins if both are set. */
+export const guaranteedRolls = (b: Pick<RawBanner, 'guaranteed' | 'stepUp'>) => b.guaranteed ?? (b.stepUp ? STEP_UP_ROLLS : undefined);
+
 export function rareBanners(data: GameData, now: string): Banner[] {
   const rank = (b: RawBanner) => (b.special ? 2 : b.start <= now ? 0 : 1);
   return data.banners.filter((b) => b.special || b.end >= now).sort((a, b) => rank(a) - rank(b)).map((b) => {
@@ -37,7 +42,7 @@ export function rareBanners(data: GameData, now: string): Banner[] {
       units: [...new Set([...b.legends, ...b.ubers, ...b.supers, ...b.rares])].map(String),
       rerollable: [...new Set(b.rares)].map(String),
       planner: rareBanner({
-        id: b.id, start: b.start, end: b.end, finalOnly: !!b.special, guaranteedRolls: b.guaranteed,
+        id: b.id, start: b.start, end: b.end, finalOnly: !!b.special, guaranteedRolls: guaranteedRolls(b),
         pool: { rares: b.rares, supers: b.supers, ubers: b.ubers, legends: b.legends, rareRate: b.rate[0], superRate: b.rate[1], uberRate: b.rate[2] },
       }),
     };

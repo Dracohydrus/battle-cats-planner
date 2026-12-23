@@ -14,6 +14,10 @@ A static page that compares every active Battle Cats banner on one seed and find
 - `npm run dev`, `npm run build` (type-checks first), `npm test`
 - `npm run data` fetches current banners. `node scripts/build-data.mjs <file.yaml> <YYYY-MM-DD>` uses a local file and pretends it is that day.
 
+## Hosting
+
+Cloudflare Pages project `battle-cats-planner`, at https://battle-cats-planner.pages.dev. Pushing to `main` builds and deploys it. Other branches don't get previews.
+
 ## Map
 
 - `src/lib/prng.ts`, `rare.ts`, `normal.ts`: roll rules, carried over from the older `battle-cats-seed-tracker` repo
@@ -28,6 +32,7 @@ A static page that compares every active Battle Cats banner on one seed and find
 - Only a repeated **rare** rerolls on rare banners, and the last cat carries over between banners.
 - Pool order and repeated ids in the data matter, because the slot number picks the cat. Never sort or dedupe pools.
 - A guaranteed 11-roll is 10 normal rolls, then an uber picked with the next position's rarity seed. It moves 1 half step.
+- A step-up is 15 rolls (3 + 5 + 7) that must be done back to back: 14 normal rolls, then an uber picked the same way. If a banner is also marked guaranteed, 11 wins, as in godfat's code.
 - Platinum and legend tickets are only allowed as the last roll of a route.
 - Banner choices are stored as changes from the default (`flipped`), so new banners switch on by themselves.
 - Keep the localStorage keys (`bcp.rare.v1`, `bcp.normal.v1`) working for people who already have saved seeds.
@@ -36,15 +41,15 @@ A static page that compares every active Battle Cats banner on one seed and find
 
 `https://bc.godfat.org/tracks?seed=<seed>&event=<banner id>&count=10`, with `&force_guaranteed=11` for guaranteed rolls. Banner ids are the `id` values in `public/data/banners.json`. Checked so far: seed 2263031574 on `2019-11-27_377` (rerolls and guaranteed, in the tests) and seed 1008806155 on `2025-10-23_939` (first 20 raw rolls, by hand).
 
+If the site can't be reached, clone `https://gitlab.com/godfat/battle-cats-rolls` and run its engine (`lib/battle-cats-rolls/gacha.rb`) with its own `build/bc-en.yaml`. Step-ups were checked this way at commit `c509d5d`: all 91 English step-up banners, 67,876 guaranteed results, no differences. A sample is in the tests.
+
 The daily **Update banners** action ran for real on 2026-12-23 and its current banners matched godfat's list.
 
 ## Known gaps
 
-- [ ] Step-up banners are flagged in the data (`stepUp`) but treated as normal rolls. godfat counts them as 15 rolls (3 + 5 + 7) with a guaranteed uber.
-- [ ] Banners switch by calendar date in the visitor's time zone. The game's exact switch time isn't used.
-- [ ] `src/lib/series.ts` is a hand-kept name list. An unknown series falls back to the game's ad text.
-- [ ] Not deployed. Plan: Cloudflare Pages, build `npm run build`, output `dist`.
-- [ ] No licence chosen for this code. Pick one before making the repo public.
+- [ ] Banners switch by calendar date in the visitor's time zone. The game's exact switch time isn't used. godfat's raw `data/en/events/*.tsv` has times (mostly 1100), but `bc-en.yaml` drops them and the time zone they're in isn't confirmed.
+- [ ] `src/lib/series.ts` is a hand-kept name list. An unknown series uses godfat's banner name from the data, then the game's ad text.
+- [ ] No licence chosen for this code. The repo is already public, so pick one soon.
 
 ## Style
 
