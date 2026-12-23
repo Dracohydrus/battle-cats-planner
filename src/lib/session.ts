@@ -6,7 +6,9 @@ export interface Session {
   /** Banners the user switched away from their default, so newly released banners appear on their own. See isSwitchedOn. */
   flipped: string[];
   wanted: string[]; goal: Goal | null; example: boolean;
-  history: { seed: number; last: string }[];
+  /** Cats still to collect on one shared route. Null when not doing that. */
+  goals: string[] | null;
+  history: { seed: number; last: string; goals?: string[] }[];
 }
 
 /**
@@ -24,12 +26,12 @@ export function switchBanner(id: string, byDefault: boolean, flipped: string[]) 
 
 export function useSession(key: string, seed: number) {
   const [session, set] = useState<Session>(() => {
-    const base: Session = { seed, last: '', count: 100, flipped: [], wanted: [], goal: null, example: true, history: [] };
+    const base: Session = { seed, last: '', count: 100, flipped: [], wanted: [], goal: null, goals: null, example: true, history: [] };
     let saved: Partial<Session> = {};
     try { saved = JSON.parse(localStorage.getItem(key) ?? '{}') ?? {}; } catch { /* storage is off, so start fresh */ }
     const linked = key.includes('rare') ? Number(new URLSearchParams(location.search).get('seed')) : 0;
     const start = { ...base, ...saved };
-    return linked > 0 && linked !== start.seed ? { ...start, seed: linked >>> 0, last: '', goal: null, example: false } : start;
+    return linked > 0 && linked !== start.seed ? { ...start, seed: linked >>> 0, last: '', goal: null, goals: null, example: false } : start;
   });
   const [saved, setSaved] = useState(false);
   useEffect(() => { try { localStorage.setItem(key, JSON.stringify(session)); setSaved(true); } catch { setSaved(false); /* still works for this visit */ } }, [key, session]);
@@ -41,13 +43,21 @@ export function useSession(key: string, seed: number) {
     history.replaceState(null, '', url);
   }, [key]);
   const update = useCallback((patch: Partial<Session>) => set((s) => ({ ...s, ...patch })), []);
-  const move = useCallback((to: number, last: string, goal?: Goal | null) =>
-    set((s) => ({ ...s, seed: to, last, example: false, goal: goal === undefined ? s.goal : goal, history: [...s.history, { seed: s.seed, last: s.last }].slice(-50) })), []);
+  /** `got` is every unit from these rolls, so collected cats come off the shared route. */
+  const move = useCallback((to: number, last: string, got: string[], goal?: Goal | null) =>
+    set((s) => {
+      const left = s.goals?.filter((u) => !got.includes(u));
+      return { ...s, seed: to, last, example: false, goal: goal === undefined ? s.goal : goal, goals: left?.length ? left : null,
+        history: [...s.history, { seed: s.seed, last: s.last, ...(s.goals && { goals: s.goals }) }].slice(-50) };
+    }), []);
+  /** Changes what you're aiming for. Undo must not bring back a shared route you chose to leave. */
+  const aim = useCallback((patch: Pick<Session, 'goal' | 'goals'>) =>
+    set((s) => ({ ...s, ...patch, history: s.history.map(({ seed, last }) => ({ seed, last })) })), []);
   const undo = useCallback(() => set((s) => {
     const back = s.history[s.history.length - 1];
     return back ? { ...s, ...back, history: s.history.slice(0, -1) } : s;
   }), []);
-  return { session, saved, update, move, undo };
+  return { session, saved, update, move, aim, undo };
 }
 
 type Mode = 'rare' | 'normal';

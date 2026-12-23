@@ -10,6 +10,7 @@ Existing trackers show one banner at a time, so comparing them is slow and it's 
 
 - shows all active banners side by side and switches them on or off instantly
 - finds the fewest rolls to every uber, including routes that change banner partway
+- plans one shortest route to several cats you’ve starred
 - warns you when your next roll would lose the cat you're aiming for
 - keeps your seed, last cat and undo history in your browser
 

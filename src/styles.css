@@ -75,3 +75,4 @@ section[tabindex]{scroll-margin-top:12px}section[tabindex]:focus{outline:none}
   .jump{display:flex;position:fixed;inset:auto 0 0;z-index:4;padding-bottom:env(safe-area-inset-bottom);background:var(--bg);border-top:2px solid var(--ink)}
   .jump a{flex:1;display:grid;place-items:center;min-height:54px;font-weight:750;text-decoration:none}.jump a:focus-visible{outline-offset:-4px}
 }
+.prize{display:flex;gap:6px;align-items:center;margin-top:4px;font-weight:750}.prize svg{flex:none;color:light-dark(#a86a00,#ffce4a)}.all{margin-top:14px}.lost+.hint{margin-top:14px}

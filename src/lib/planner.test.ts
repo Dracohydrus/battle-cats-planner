@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { findKey, normalBanner, plan, positionLabel, rareBanner } from './planner.ts';
+import { findKey, normalBanner, plan, planAll, positionLabel, rareBanner, type PlannerBanner } from './planner.ts';
 import { STEP_UP_ROLLS, guaranteedRolls } from './data.ts';
 import { buildBannerDraws, type BannerPool } from './rare.ts';
 import { NORMAL_BANNERS, buildNormalBannerDraws } from './normal.ts';
@@ -143,6 +143,69 @@ describe('agrees with the original grid code', () => {
           assert.equal(positionLabel(o.next), `${row.trackA.rerolled.nextDrawNumber}${row.trackA.rerolled.nextTrack}`);
         }
       });
+    }
+  });
+});
+
+describe('one route to several cats', () => {
+  const pool = (ubers: number[], more = {}): BannerPool => ({ rares: [1, 2, 3, 3], supers: [11, 12, 13], ubers, legends: [], rareRate: 5000, superRate: 3000, uberRate: 2000, ...more });
+  const set = [
+    rareBanner({ id: 'a', pool: pool([21, 22, 23]), start: '2026-01-01', end: '2026-01-05' }),
+    rareBanner({ id: 'b', pool: pool([24, 25, 21, 26]), guaranteedRolls: 3, start: '2026-01-05', end: '2026-01-09' }),
+    rareBanner({ id: 'c', pool: pool([27, 28]), start: '2026-01-02', end: '2026-01-09' }),
+    rareBanner({ id: 't', pool: pool([22, 29], { rareRate: 0, superRate: 0, uberRate: 10000 }), finalOnly: true }),
+  ];
+  const targets = ['21', '25', '28', '29', '12'];
+
+  /** Tries every possible order of rolls, with none of the shortcuts. */
+  function everyRoute(banners: PlannerBanner[], seed: number, limit: number, last: string, wanted: string[]) {
+    const { seeds } = plan(banners, seed, limit); let best = [0, 0, 0];
+    const walk = (pos: number, held: string, on: number, latest: string, got: Set<string>, rolls: number, switches: number) => {
+      if (got.size > best[0] || (got.size === best[0] && got.size && (rolls < best[1] || (rolls === best[1] && switches < best[2])))) best = [got.size, rolls, switches];
+      if (pos >= limit) return;
+      banners.forEach((b, i) => {
+        if (b.end && latest && b.end <= latest) return;
+        const then = b.start && b.start > latest ? b.start : latest; const sw = switches + (on >= 0 && on !== i ? 1 : 0);
+        const take = (units: string[]) => new Set([...got, ...units.filter((u) => wanted.includes(u))]);
+        const o = b.roll(seeds, pos, held); const mine = take([o.unit]);
+        if (b.finalOnly) walk(Infinity, '', i, then, mine, rolls + 1, sw); else walk(o.next, o.lastKey, i, then, mine, rolls + 1, sw);
+        if (!b.guaranteed) return;
+        let at = pos; let h = held; const units: string[] = [];
+        for (let n = 1; n < b.guaranteed.rolls && at < limit; n++) { const x = b.roll(seeds, at, h); units.push(x.unit); at = x.next; h = x.lastKey; }
+        if (at >= limit) return;
+        const prize = b.guaranteed.pick(seeds, at); walk(prize.next, prize.lastKey, i, then, take([...units, prize.unit]), rolls + b.guaranteed.rolls, sw);
+      });
+    };
+    walk(0, last, -1, '', new Set(), 0, 0);
+    return best;
+  }
+
+  it('is as good as trying every possible route', () => {
+    for (let seed = 1; seed <= 60; seed++) for (const last of ['', '3']) {
+      const trip = planAll(set, seed * 7919, 11, last, targets);
+      const changes = trip.path.filter((p, i) => i && p.banner !== trip.path[i - 1].banner).length;
+      assert.deepEqual([trip.got.length, trip.rolls, changes], everyRoute(set, seed * 7919, 11, last, targets), `seed ${seed * 7919}`);
+    }
+  });
+  it('really collects what it promises when replayed, and spends special tickets last', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const { seeds } = plan(set, seed * 104729, 60); const trip = planAll(set, seed * 104729, 120, '3', targets);
+      let pos = 0; let last = '3'; const seen = new Set<string>();
+      for (const leg of trip.legs) for (let i = 1; i <= leg.rolls; i++) {
+        const b = set[leg.banner]; const o = leg.guaranteed && i === leg.rolls ? b.guaranteed!.pick(seeds, pos) : b.roll(seeds, pos, last);
+        pos = o.next; last = o.lastKey; seen.add(o.unit);
+      }
+      assert.ok(trip.got.length > 0); assert.ok(trip.got.every((u) => seen.has(u))); assert.ok(trip.missing.every((u) => !seen.has(u)));
+      assert.equal(trip.legs.reduce((n, l) => n + l.rolls, 0), trip.rolls);
+      trip.path.slice(0, -1).forEach((p) => assert.notEqual(p.banner, 3));
+    }
+  });
+  it('agrees with the single-cat search', () => {
+    const banners = [sure, one]; const { best } = plan(banners, SEED, 60);
+    for (const unit of ['418', '356', '307', '306', '305', '464']) {
+      const rolls = Math.min(...[...best.values()].filter((f) => f.outcome.unit === unit).map((f) => f.rolls));
+      const trip = planAll(banners, SEED, 120, '', [unit]);
+      assert.equal(trip.got.length ? trip.rolls : Infinity, rolls, unit);
     }
   });
 });

@@ -128,6 +128,8 @@ export interface Find {
   path: { banner: number; pos: number; outcome: Outcome; guaranteed: boolean }[];
 }
 
+type Step = Find['path'][number];
+
 interface Node {
   pos: number;
   last: string;
@@ -144,6 +146,18 @@ export const findKey = (banner: number, pos: number, outcome: Outcome, guarantee
 
 const better = (a: { rolls: number; switches: number }, b: { rolls: number; switches: number }) =>
   a.rolls !== b.rolls ? a.rolls < b.rolls : a.switches < b.switches;
+
+/** Joins single rolls on one banner into one step. A multi-roll is always its own step. */
+function toLegs(chunks: Step[][]): Leg[] {
+  const legs: Leg[] = [];
+  for (const chunk of chunks) {
+    const multi = chunk[chunk.length - 1].guaranteed;
+    const tail = legs[legs.length - 1];
+    if (!multi && tail && !tail.guaranteed && tail.banner === chunk[0].banner) tail.rolls += chunk.length;
+    else legs.push({ banner: chunk[0].banner, rolls: chunk.length, guaranteed: multi });
+  }
+  return legs;
+}
 
 /**
  * Finds the cheapest way to reach every result on every banner: fewest rolls,
@@ -218,15 +232,128 @@ export function plan(
       const chunks = [via];
       for (let n: Node | null = node; n && n.prev; n = n.prev) chunks.push(n.via);
       chunks.reverse();
-      const legs: Leg[] = [];
-      for (const chunk of chunks) {
-        const multi = chunk[chunk.length - 1].guaranteed;
-        const tail = legs[legs.length - 1];
-        if (!multi && tail && !tail.guaranteed && tail.banner === chunk[0].banner) tail.rolls += chunk.length;
-        else legs.push({ banner: chunk[0].banner, rolls: chunk.length, guaranteed: multi });
-      }
+      const legs = toLegs(chunks);
       return { banner: end.banner, pos: via[0].pos, outcome: end.outcome, rolls, legs, guaranteed, path: chunks.flat() };
     });
   }
   return { seeds, finds: built, best };
+}
+
+export interface Trip extends Pick<Find, 'rolls' | 'legs' | 'path'> {
+  /** The targets this route collects, and the ones no route within reach can add. */
+  got: string[]; missing: string[];
+}
+
+interface TripNode { pos: number; last: string; banner: number; latest: string; mask: number; count: number; rolls: number; switches: number; prev: TripNode | null; via: Step[] }
+
+/** More targets double the work each time, so this keeps the page quick. */
+export const MAX_TARGETS = 8;
+
+/**
+ * Finds one route that collects as many of the targets as possible, in any order: most targets first,
+ * then fewest rolls, then fewest banner changes. `limit` is in half steps.
+ * It follows the same rules as plan(), but also remembers which targets each route already has.
+ */
+export function planAll(banners: PlannerBanner[], seed: number, limit: number, last: string, targets: string[]): Trip {
+  const goals = [...new Set(targets)].slice(0, MAX_TARGETS);
+  const bit = new Map(goals.map((unit, i) => [unit, 1 << i]));
+  const full = (1 << goals.length) - 1;
+  const seeds = nextSeeds(seed, limit + 80);
+  const queue: Map<string, TripNode>[] = Array.from({ length: limit + 80 }, () => new Map());
+  let best: TripNode | null = null;
+
+  const rolls = new Map<string, Outcome>();
+  const roll = (b: number, pos: number, held: string) => {
+    const key = `${b}|${pos}|${held}`;
+    let o = rolls.get(key);
+    if (!o) rolls.set(key, (o = banners[b].roll(seeds, pos, held)));
+    return o;
+  };
+  const multis = new Map<string, Step[] | null>();
+  const multi = (b: number, pos: number, held: string) => {
+    const key = `${b}|${pos}|${held}`;
+    let via = multis.get(key);
+    if (via !== undefined) return via;
+    const sure = banners[b].guaranteed!;
+    via = [];
+    let at = pos;
+    for (let i = 1; i < sure.rolls && at < limit; i++) {
+      const outcome = roll(b, at, held);
+      via.push({ banner: b, pos: at, outcome, guaranteed: false });
+      at = outcome.next; held = outcome.lastKey;
+    }
+    if (at >= limit) via = null;
+    else via.push({ banner: b, pos: at, outcome: sure.pick(seeds, at), guaranteed: true });
+    multis.set(key, via);
+    return via;
+  };
+  // Routes only differ if the last cat could reroll the next roll, or a banner has ended by now.
+  // Treating the rest as equal keeps this fast without changing the answer.
+  const matters = new Map<string, boolean>();
+  const lastMatters = (pos: number, held: string) => {
+    const key = `${pos}|${held}`;
+    let yes = matters.get(key);
+    if (yes === undefined) matters.set(key, (yes = banners.some((_, b) => !!roll(b, pos, held).replaced)));
+    return yes;
+  };
+  const ended = (latest: string) => banners.reduce((n, b, i) => (latest && b.end && b.end <= latest ? n + 2 ** i : n), 0);
+
+  const add = (from: TripNode, b: number, via: Step[]) => {
+    let { mask, count } = from;
+    for (const step of via) {
+      const got = bit.get(step.outcome.unit);
+      if (got && !(mask & got)) { mask |= got; count++; }
+    }
+    const { start, finalOnly } = banners[b];
+    const end = via[via.length - 1].outcome;
+    const node: TripNode = {
+      pos: end.next, last: end.lastKey, banner: b, latest: start && start > from.latest ? start : from.latest, mask, count,
+      rolls: from.rolls + via.length, switches: from.switches + (from.banner >= 0 && from.banner !== b ? 1 : 0), prev: from, via,
+    };
+    if (count > (best?.count ?? 0) || (best && count === best.count && better(node, best))) best = node;
+    if (finalOnly || mask === full || node.pos >= limit) return;
+    if (node.last && !lastMatters(node.pos, node.last)) node.last = '';
+    const key = `${mask}|${b}|${node.last}|${ended(node.latest)}`;
+    const held = queue[node.pos].get(key);
+    if (!held || better(node, held)) queue[node.pos].set(key, node);
+  };
+
+  if (full) queue[0].set('', { pos: 0, last, banner: -1, latest: '', mask: 0, count: 0, rolls: 0, switches: 0, prev: null, via: [] });
+  for (let pos = 0; pos < limit; pos++) {
+    // Drop routes that have nothing over another one at the same spot: no extra targets and no fewer rolls.
+    const groups = new Map<string, TripNode[]>();
+    for (const [key, node] of queue[pos]) {
+      const spot = key.slice(key.indexOf('|')); const held = groups.get(spot);
+      if (held) held.push(node); else groups.set(spot, [node]);
+    }
+    const nodes = [...groups.values()].flatMap((group) => {
+      const kept: TripNode[] = [];
+      for (const node of group.sort((x, y) => y.count - x.count || x.rolls - y.rolls || x.switches - y.switches)) {
+        if (!kept.some((k) => (k.mask & node.mask) === node.mask && !better(node, k))) kept.push(node);
+      }
+      return kept;
+    });
+    for (const node of nodes) {
+      const top = best as TripNode | null;
+      if (top && top.mask === full && node.rolls >= top.rolls) continue;
+      banners.forEach((banner, b) => {
+        if (banner.end && node.latest && banner.end <= node.latest) return;
+        const outcome = roll(b, pos, node.last);
+        add(node, b, [{ banner: b, pos, outcome, guaranteed: false }]);
+        const via = banner.guaranteed && multi(b, pos, node.last);
+        if (via) add(node, b, via);
+      });
+    }
+    queue[pos].clear();
+  }
+
+  const found = best as TripNode | null;
+  const chunks: Step[][] = [];
+  for (let n = found; n && n.prev; n = n.prev) chunks.push(n.via);
+  chunks.reverse();
+  const mask = found?.mask ?? 0;
+  return {
+    rolls: found?.rolls ?? 0, legs: toLegs(chunks), path: chunks.flat(),
+    got: goals.filter((_, i) => mask & (1 << i)), missing: goals.filter((_, i) => !(mask & (1 << i))),
+  };
 }

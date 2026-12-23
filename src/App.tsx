@@ -1,6 +1,6 @@
 import { memo, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { STEP_UP_ROLLS, daysBetween, effectiveNow, normalBanners, rareBanners, today, type Banner, type GameData } from './lib/data.ts';
-import { findKey, plan, positionLabel, type Find, type Outcome, type Tier } from './lib/planner.ts';
+import { MAX_TARGETS, findKey, plan, planAll, positionLabel, type Find, type Outcome, type Tier, type Trip } from './lib/planner.ts';
 import { isSwitchedOn, switchBanner, useClosed, useMode, useSession } from './lib/session.ts';
 
 const TAG: Record<Tier, string> = { common: 'Common', rare: 'Rare', super: 'Super', uber: 'Uber', legend: 'Legend' };
@@ -8,6 +8,8 @@ const COLORS = 8;
 const times = (n: number) => (n === 1 ? 'once' : `${n} times`);
 const AWAY: Partial<Record<Banner['when'], string>> = { soon: ', not started yet', off: ', not running now' };
 const isStepUp = (rolls?: number) => rolls === STEP_UP_ROLLS;
+const rollId = (o: Outcome) => `${o.seedAfter}|${o.unit}`;
+const listOf = (names: string[]) => new Intl.ListFormat('en').format(names);
 const rollsText = (n: number) => `${n} roll${n === 1 ? '' : 's'}`;
 
 const Badge = ({ n, name }: { n: number; name?: string }) => (
@@ -88,7 +90,7 @@ export default function App() {
 interface PlannerProps { id: string; seed: number; banners: Banner[]; name: (unit: string) => string; defaults: (b: Banner) => boolean }
 
 function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
-  const { session: s, saved, update, move, undo } = useSession(id, example);
+  const { session: s, saved, update, move, aim, undo } = useSession(id, example);
   const [said, setSaid] = useState('');
   const { closed, toggle, open } = useClosed();
   const fold = (key: string) => ({ id: key, open: !closed.includes(key), toggle });
@@ -102,7 +104,7 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
   // Numbers and colours stay with a banner whether or not it is switched on.
   const order = useMemo(() => new Map(banners.map((b, i) => [b.id, i])), [banners]);
   const selected = useMemo(() => banners.filter(isOn), [banners, s.flipped]); // eslint-disable-line
-  const input = useDeferredValue(useMemo(() => ({ seed: s.seed, last: s.last, count: s.count, selected }), [s.seed, s.last, s.count, selected]));
+  const input = useDeferredValue(useMemo(() => ({ seed: s.seed, last: s.last, count: s.count, selected, goals: s.goals }), [s.seed, s.last, s.count, selected, s.goals]));
   const result = useMemo(() => plan(input.selected.map((b) => b.planner), input.seed, input.count, input.last), [input]);
   const active = input.selected;
   const no = (b: Banner) => order.get(b.id)!;
@@ -115,35 +117,76 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
     }
     return key;
   }, [result, s.goal, active]);
-  const route = useMemo(() => (goalKey ? result.finds.get(goalKey)!() : null), [goalKey, result]);
+  const trip = useMemo(() => (input.goals ? planAll(input.selected.map((b) => b.planner), input.seed, input.count * 2, input.last, input.goals) : null), [input]);
+  const route = useMemo(() => (trip ? (trip.got.length ? trip : null) : goalKey ? result.finds.get(goalKey)!() : null), [trip, goalKey, result]);
+  /** The rolls being aimed for, so the lists below can point them out. */
+  const aims = useMemo(() => {
+    const keys = new Set<string>(); const rolls = new Set<string>();
+    if (trip) {
+      const left = new Set(trip.got);
+      for (const p of trip.path) if (left.delete(p.outcome.unit)) { keys.add(findKey(p.banner, p.pos, p.outcome, p.guaranteed)); rolls.add(rollId(p.outcome)); }
+    } else if (goalKey) { keys.add(goalKey); rolls.add(rollId(result.best.get(goalKey)!.outcome)); }
+    return { keys, rolls };
+  }, [trip, goalKey, result]);
 
   const pick = (key: string) => {
     const f = result.best.get(key)!;
-    update({ goal: { seedAfter: f.outcome.seedAfter, unit: f.outcome.unit, banner: active[f.banner].id } });
+    aim({ goals: null, goal: { seedAfter: f.outcome.seedAfter, unit: f.outcome.unit, banner: active[f.banner].id } });
     setSaid(`Route to ${name(f.outcome.unit)} ready: ${rollsText(f.rolls)}.`);
     requestAnimationFrame(() => document.getElementById('route')?.scrollIntoView({ block: 'nearest' }));
   };
-  const done = (o: Outcome, rolls: number) => {
+  /** `units` is everything those rolls gave, ending with `o`. */
+  const done = (o: Outcome, units: string[]) => {
+    const rolls = units.length;
+    if (s.goals) {
+      const now = s.goals.filter((u) => units.includes(u)); const left = s.goals.length - now.length;
+      move(o.seedAfter, o.lastKey, units);
+      setSaid(now.length ? `You got ${listOf(now.map(name))}. ${left ? `${left} to go.` : 'That’s all of them.'}` : `Moved on ${rollsText(rolls)}. Your last cat was ${name(o.unit)}.`);
+      return;
+    }
     const got = s.goal && o.seedAfter === s.goal.seedAfter && o.unit === s.goal.unit;
-    move(o.seedAfter, o.lastKey, got ? null : undefined);
+    move(o.seedAfter, o.lastKey, units, got ? null : undefined);
     setSaid(got ? `You got ${name(o.unit)}. Pick your next target when you’re ready.` : `Moved on ${rollsText(rolls)}. Your last cat was ${name(o.unit)}.`);
   };
-  const want = (unit: string) => update({ wanted: s.wanted.includes(unit) ? s.wanted.filter((u) => u !== unit) : [...s.wanted, unit] });
+  const want = (unit: string) => {
+    const on = !s.wanted.includes(unit);
+    update({ wanted: on ? [...s.wanted, unit] : s.wanted.filter((u) => u !== unit) });
+    // Starring a cat while on a shared route adds it to that route, and removing the star takes it off.
+    if (!s.goals) return;
+    const goals = on ? [...s.goals, unit].slice(0, MAX_TARGETS) : s.goals.filter((u) => u !== unit);
+    update({ goals: goals.length ? goals : null });
+  };
+  const planStars = (units: string[]) => {
+    aim({ goal: null, goals: units });
+    setSaid(`Planning one route to ${units.length} cats.`);
+    requestAnimationFrame(() => document.getElementById('route')?.scrollIntoView({ block: 'nearest' }));
+  };
 
   /** What rolling once on each banner does to the current target. */
   const next = useMemo(() => {
+    const trips = new Map<string, Trip>();
     const rows = active.map((b) => {
     const o = b.planner.roll(result.seeds, 0, input.last);
-    let safe: boolean | null = null;
-    if (s.goal && route) {
+    let safe: boolean | null = null; let note = '';
+    if (trip && route) {
+      const left = trip.got.filter((u) => u !== o.unit);
+      // Banners often give the same cat, and the search is the slow part, so only do it once for each.
+      const same = `${rollId(o)}|${o.lastKey}`;
+      const after = trips.get(same) ?? planAll(active.map((x) => x.planner), o.seedAfter, input.count * 2 - o.next, o.lastKey, left);
+      trips.set(same, after);
+      const extra = 1 + after.rolls - trip.rolls;
+      safe = !after.missing.length;
+      note = !safe ? `Loses ${listOf(after.missing.map(name))}` : extra > 0 ? `Still gets them all, but takes ${rollsText(extra)} more` : 'Keeps your route';
+    } else if (s.goal && route) {
       if (o.seedAfter === s.goal.seedAfter && o.unit === s.goal.unit) safe = true;
       else {
         const reach = Math.min(input.count, Math.ceil(route.path[route.path.length - 1].pos / 2) + 3);
         const after = plan(active.map((x) => x.planner), o.seedAfter, reach, o.lastKey);
         safe = [...after.best.values()].some((f) => f.outcome.seedAfter === s.goal!.seedAfter && f.outcome.unit === s.goal!.unit && active[f.banner].id === s.goal!.banner);
       }
+      note = safe ? 'Keeps your route' : `Loses ${name(s.goal.unit)}`;
     }
-    return { on: [b], o, safe };
+    return { on: [b], o, safe, note };
     });
     // Banners that give the same cat and leave you in the same place share a row.
     const merged = new Map<string, (typeof rows)[number]>();
@@ -152,7 +195,7 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
       if (held) held.on.push(row.on[0]); else merged.set(k, row);
     }
     return [...merged.values()];
-  }, [active, result, input, s.goal, route]);
+  }, [active, result, input, s.goal, route, trip]);
 
   const finds = useMemo(() => {
     const rows = [...result.best].filter(([, f]) => {
@@ -178,7 +221,7 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
         <div className="fields">
           <label>Your seed
             <input id="seed" inputMode="numeric" autoComplete="off" value={s.seed || ''} aria-describedby="seedhelp"
-              onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, '')); if (n <= 4294967295) update({ seed: n, example: false, goal: null }); }} />
+              onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, '')); if (n <= 4294967295) update({ seed: n, example: false, goal: null, goals: null }); }} />
           </label>
           <label>Last cat you rolled
             <select id="last" value={s.last} onChange={(e) => update({ last: e.target.value })}>
@@ -222,34 +265,38 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
         <>
           <div className="duo">
             <section id="route" tabIndex={-1} aria-labelledby="h-route">
-              <h2 id="h-route">{s.goal ? `Route to ${name(s.goal.unit)}` : 'Your route'}</h2>
-              {!s.goal && <p className="hint">Tap any cat below to get step-by-step rolls that end on it.</p>}
+              <h2 id="h-route">{s.goals ? `Route to ${s.goals.length > 1 ? `${s.goals.length} cats` : name(s.goals[0])}` : s.goal ? `Route to ${name(s.goal.unit)}` : 'Your route'}</h2>
+              {!s.goal && !s.goals && <p className="hint">Tap any cat below to get step-by-step rolls that end on it. Want several? Star them, then plan one route to them all.</p>}
               {s.goal && !route && (
                 <div className="lost" role="alert"><p><b>You can’t reach this one from here.</b> A different roll was made, or its banner is off.</p>
-                  <p><button onClick={undo} disabled={!s.history.length}>Undo last move</button> <button onClick={() => update({ goal: null })}>Clear target</button></p></div>
+                  <p><button onClick={undo} disabled={!s.history.length}>Undo last move</button> <button onClick={() => aim({ goal: null, goals: null })}>Clear target</button></p></div>
               )}
-              {route && <Route route={route} banners={active} no={no} name={name} onDone={done} onClear={() => update({ goal: null })} />}
+              {trip && trip.missing.length > 0 && (
+                <div className="lost" role="alert"><p><b>{trip.got.length ? 'Not on this route' : 'Out of reach'}: {listOf(trip.missing.map(name))}.</b> {trip.got.length ? 'No single route gets them all' : 'None of these come up'} in your next {input.count} rolls. Look further ahead or switch on another banner.</p>
+                  {!trip.got.length && <p><button onClick={undo} disabled={!s.history.length}>Undo last move</button> <button onClick={() => aim({ goal: null, goals: null })}>Clear targets</button></p>}</div>
+              )}
+              {route && <Route route={route} targets={trip?.got} banners={active} no={no} name={name} onDone={done} onClear={() => aim({ goal: null, goals: null })} />}
             </section>
             <section aria-labelledby="h-next">
               <h2 id="h-next">Your very next roll</h2>
               <ul className="next">
-                {next.map(({ on, o, safe }) => (
+                {next.map(({ on, o, safe, note }) => (
                   <li key={on[0].id} className={safe === false ? 'bad' : safe ? 'good' : ''}>
                     <span className="who">{on.map((b) => <Badge key={b.id} n={no(b)} name={b.name} />)}</span>
                     <span className="what"><span className={`tag ${o.tier}`}>{TAG[o.tier]}</span> <b>{name(o.unit)}</b>
-                      {safe != null && <small>{safe ? 'Keeps your route' : `Loses ${name(s.goal!.unit)}`}</small>}
+                      {note && <small>{note}</small>}
                     </span>
-                    <button onClick={() => done(o, 1)}>I rolled this<span className="sr">: {name(o.unit)}</span></button>
+                    <button onClick={() => done(o, [o.unit])}>I rolled this<span className="sr">: {name(o.unit)}</span></button>
                   </li>
                 ))}
               </ul>
             </section>
           </div>
           <Fold {...fold('cats')} title="Best cats coming up">
-          <Targets finds={finds} banners={active} all={banners} no={no} name={name} wanted={s.wanted} want={want} pick={pick} goalKey={goalKey} count={input.count} />
+          <Targets finds={finds} banners={active} all={banners} no={no} name={name} wanted={s.wanted} want={want} pick={pick} aims={aims.rolls} count={input.count} planStars={planStars} following={s.goals} />
           </Fold>
           <Fold {...fold('tracks')} title="Every roll, side by side">
-          <Tracks result={result} banners={active} no={no} name={name} count={input.count} pick={pick} goalKey={goalKey} wanted={s.wanted} route={route} />
+          <Tracks result={result} banners={active} no={no} name={name} count={input.count} pick={pick} aims={aims.keys} wanted={s.wanted} route={route} />
           </Fold>
           <nav className="jump" aria-label="Sections">
             {[['banners', 'Banners'], ['route', 'Route'], ['cats', 'Cats'], ['tracks', 'Tracks']].map(([to, text]) => (
@@ -262,8 +309,9 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
   );
 }
 
-function Route({ route, banners, no, name, onDone, onClear }: { route: Find; banners: Banner[]; no: (b: Banner) => number; name: (u: string) => string; onDone: (o: Outcome, rolls: number) => void; onClear: () => void }) {
+function Route({ route, targets, banners, no, name, onDone, onClear }: { route: Pick<Find, 'rolls' | 'legs' | 'path'>; targets?: string[]; banners: Banner[]; no: (b: Banner) => number; name: (u: string) => string; onDone: (o: Outcome, units: string[]) => void; onClear: () => void }) {
   let at = 0;
+  const left = new Set(targets);
   const got = (x: Find['path'][number], j: number, total: number) => <span key={j} className={x.outcome.tier}>{name(x.outcome.unit)}{j < total - 1 ? ', ' : '.'}</span>;
   return (
     <>
@@ -271,30 +319,33 @@ function Route({ route, banners, no, name, onDone, onClear }: { route: Find; ban
       <ol className="legs">
         {route.legs.map((leg, i) => {
           const steps = route.path.slice(at, (at += leg.rolls)); const b = banners[leg.banner]; const end = steps[steps.length - 1].outcome;
+          const gets = steps.map((x) => x.outcome.unit).filter((u) => left.delete(u));
           return (
             <li key={i}>
               <p><Badge n={no(b)} /> <b>{leg.guaranteed ? (isStepUp(leg.rolls) ? `Do all 3 step-up rolls (3, 5, then 7) on ${b.name}` : `Do one 11-roll on ${b.name}`) : `Roll ${times(leg.rolls)} on ${b.name}`}</b>{b.when !== 'now' && b.detail && <small> ({b.detail})</small>}</p>
               {b.warning && <p className="hint">{b.warning}.</p>}
               {leg.guaranteed && isStepUp(leg.rolls) && <p className="hint">Start from step 1 and don’t roll anything else in between, or you’ll lose this route.</p>}
+              {gets.length > 0 && <p className="prize"><Star on /> Gets {listOf(gets.map(name))}</p>}
               {steps.length <= 12 ? <p className="gets">You’ll get {steps.map((x, j) => got(x, j, steps.length))}</p> : (
                 <details className="gets"><summary>You’ll get {steps.length} cats, ending on {name(end.unit)}</summary>{steps.map((x, j) => got(x, j, steps.length))}</details>
               )}
-              {i === 0 && <button className="main" onClick={() => onDone(end, leg.rolls)}>{leg.guaranteed && isStepUp(leg.rolls) ? `I did all ${leg.rolls} rolls` : 'I did this step'}</button>}
+              {i === 0 && <button className="main" onClick={() => onDone(end, steps.map((x) => x.outcome.unit))}>{leg.guaranteed && isStepUp(leg.rolls) ? `I did all ${leg.rolls} rolls` : 'I did this step'}</button>}
             </li>
           );
         })}
       </ol>
-      <button className="link" onClick={onClear}>Clear target</button>
+      <button className="link" onClick={onClear}>{targets ? 'Clear targets' : 'Clear target'}</button>
     </>
   );
 }
 
 type Row = [string, { rolls: number; pos: number; guaranteed: boolean; banner: number; outcome: Outcome }];
-function Targets({ finds, banners, all, no, name, wanted, want, pick, goalKey, count }: { finds: Row[]; banners: Banner[]; all: Banner[]; no: (b: Banner) => number; name: (u: string) => string; wanted: string[]; want: (u: string) => void; pick: (k: string) => void; goalKey: string | null; count: number }) {
+function Targets({ finds, banners, all, no, name, wanted, want, pick, aims, count, planStars, following }: { finds: Row[]; banners: Banner[]; all: Banner[]; no: (b: Banner) => number; name: (u: string) => string; wanted: string[]; want: (u: string) => void; pick: (k: string) => void; aims: Set<string>; count: number; planStars: (units: string[]) => void; following: string[] | null }) {
   const [text, setText] = useState(''); const [more, setMore] = useState(false);
   const units = useMemo(() => new Map([...new Set(all.flatMap((b) => b.units))].map((u) => [name(u).toLowerCase(), u])), [all]); // eslint-disable-line
   const add = (value: string) => { const u = units.get(value.trim().toLowerCase()); if (u) { if (!wanted.includes(u)) want(u); setText(''); } else setText(value); };
   const match = text.trim() && [...units.keys()].find((n) => n.includes(text.trim().toLowerCase()));
+  const stars = wanted.filter((u) => units.has(name(u).toLowerCase()));
   const shown = more ? finds : finds.slice(0, 12);
   return (
     <>
@@ -308,17 +359,21 @@ function Targets({ finds, banners, all, no, name, wanted, want, pick, goalKey, c
           <p id="wanthelp" className="hint" role="status">{match ? name(units.get(match)!) : text.trim() ? 'No cat with that name on these banners.' : ''}</p>
         </form>
         <datalist id="units">{[...units.values()].map((u) => <option key={u} value={name(u)} />)}</datalist>
-        {wanted.filter((u) => units.has(name(u).toLowerCase())).map((u) => {
+        {stars.map((u) => {
           const soon = finds.find(([, f]) => f.outcome.unit === u);
           const where = all.filter((b) => b.units.includes(u));
           return <p key={u} className="wish"><button className="star on" onClick={() => want(u)} aria-label={`Remove star from ${name(u)}`}><Star on /></button>
             <span><b>{name(u)}</b> {soon ? `in ${rollsText(soon[1].rolls)}` : where.some((b) => banners.includes(b)) ? `not in your next ${count} rolls` : `only on ${where.map((b) => b.name).join(', ')}, switched off`}</span></p>;
         })}
+        {stars.length > 1 && !following && (
+          <p className="all"><button className="main" onClick={() => planStars(stars.slice(0, MAX_TARGETS))}>Plan one route to {stars.length > MAX_TARGETS ? `the first ${MAX_TARGETS} stars` : `all ${stars.length} stars`}</button></p>
+        )}
+        {following && <p className="hint">Your route above covers your stars. {following.length >= MAX_TARGETS ? `It can hold ${MAX_TARGETS} cats at once.` : 'Star another cat to add it.'}</p>}
       </div>
       {!finds.length && <p className="empty">No ubers in your next {count} rolls. Look further ahead or switch on another banner.</p>}
       <ul className="finds">
         {shown.map(([key, f]) => (
-          <li key={key} className={key === goalKey ? 'goal' : ''}>
+          <li key={key} className={aims.has(rollId(f.outcome)) ? 'goal' : ''}>
             <button className={`star${wanted.includes(f.outcome.unit) ? ' on' : ''}`} aria-pressed={wanted.includes(f.outcome.unit)} aria-label={`Star ${name(f.outcome.unit)}`} onClick={() => want(f.outcome.unit)}><Star on={wanted.includes(f.outcome.unit)} /></button>
             <button className="find" onClick={() => pick(key)}>
               <b>{name(f.outcome.unit)}</b><span className={`tag ${f.outcome.tier}`}>{TAG[f.outcome.tier]}</span>
@@ -334,7 +389,7 @@ function Targets({ finds, banners, all, no, name, wanted, want, pick, goalKey, c
 }
 
 type Plan = ReturnType<typeof plan>;
-const Tracks = memo(function Tracks({ result, banners, no, name, count, pick, goalKey, wanted, route }: { result: Plan; banners: Banner[]; no: (b: Banner) => number; name: (u: string) => string; count: number; pick: (k: string) => void; goalKey: string | null; wanted: string[]; route: Find | null }) {
+const Tracks = memo(function Tracks({ result, banners, no, name, count, pick, aims, wanted, route }: { result: Plan; banners: Banner[]; no: (b: Banner) => number; name: (u: string) => string; count: number; pick: (k: string) => void; aims: Set<string>; wanted: string[]; route: Pick<Find, 'path'> | null }) {
   const [big, setBig] = useState(false);
   const steps = useMemo(() => new Set(route?.path.map((p) => findKey(p.banner, p.pos, p.outcome, p.guaranteed))), [route]);
   const rows = useMemo(() => Array.from({ length: count }, (_, i) => [cell(i * 2), cell(i * 2 + 1)]), [result, banners, count]); // eslint-disable-line
@@ -361,7 +416,7 @@ const Tracks = memo(function Tracks({ result, banners, no, name, count, pick, go
       {c.lines.filter((l) => !big || isBig(l)).map((l) => {
         const body = <><span className={`dot ${l.o.tier}`} aria-hidden="true" /><span className="nm">{name(l.o.unit)}{isBig(l) && <span className="sr"> {TAG[l.o.tier]}</span>}{l.o.replaced && <small> if {name(l.o.replaced)} repeats</small>}</span>
           {(l.on.length < banners.length || c.lines.length > 1) && <span className="who">{l.on.map((b) => <Badge key={b.id} n={no(b)} name={b.name} />)}</span>}</>;
-        const cls = `line ${isBig(l) ? l.o.tier : 'quiet'}${l.key === goalKey ? ' target' : steps.has(l.key) ? ' step' : ''}`;
+        const cls = `line ${isBig(l) ? l.o.tier : 'quiet'}${aims.has(l.key) ? ' target' : steps.has(l.key) ? ' step' : ''}`;
         return l.ok ? <button key={l.key} className={cls} onClick={() => pick(l.key)}>{body}</button> : <span key={l.key} className={`${cls} off`} title="No route here with these banners">{body}</span>;
       })}
     </td>
