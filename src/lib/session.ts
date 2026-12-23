@@ -1,0 +1,30 @@
+import { useCallback, useEffect, useState } from 'react';
+
+export interface Goal { seedAfter: number; unit: string; banner: string }
+export interface Session {
+  seed: number; last: string; count: number;
+  /** Banners the user switched away from their default, so newly released banners appear on their own. */
+  flipped: string[];
+  wanted: string[]; goal: Goal | null; example: boolean;
+  history: { seed: number; last: string }[];
+}
+
+export function useSession(key: string, seed: number) {
+  const [session, set] = useState<Session>(() => {
+    const base: Session = { seed, last: '', count: 100, flipped: [], wanted: [], goal: null, example: true, history: [] };
+    let saved: Partial<Session> = {};
+    try { saved = JSON.parse(localStorage.getItem(key) ?? '{}') ?? {}; } catch { /* storage is off, so start fresh */ }
+    const linked = key.includes('rare') ? Number(new URLSearchParams(location.search).get('seed')) : 0;
+    const start = { ...base, ...saved };
+    return linked > 0 && linked !== start.seed ? { ...start, seed: linked >>> 0, last: '', goal: null, example: false } : start;
+  });
+  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(session)); } catch { /* still works for this visit */ } }, [key, session]);
+  const update = useCallback((patch: Partial<Session>) => set((s) => ({ ...s, ...patch })), []);
+  const move = useCallback((to: number, last: string, goal?: Goal | null) =>
+    set((s) => ({ ...s, seed: to, last, example: false, goal: goal === undefined ? s.goal : goal, history: [...s.history, { seed: s.seed, last: s.last }].slice(-50) })), []);
+  const undo = useCallback(() => set((s) => {
+    const back = s.history[s.history.length - 1];
+    return back ? { ...s, ...back, history: s.history.slice(0, -1) } : s;
+  }), []);
+  return { session, update, move, undo };
+}

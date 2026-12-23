@@ -1,0 +1,41 @@
+# Battle Cats roll planner
+
+Compare every active Battle Cats banner on your seed at once, pick the cat you want and follow the route to it.
+
+## Why
+
+Existing trackers show one banner at a time, so comparing them is slow and it's easy to miss a roll. This one:
+
+- shows all active banners side by side and switches them on or off instantly
+- finds the fewest rolls to every uber, including routes that change banner partway
+- warns you when your next roll would lose the cat you're aiming for
+- keeps your seed, last cat and undo history in your browser
+
+## How it works
+
+Everything runs in the browser. There is no backend or database.
+
+| Part | Where |
+| --- | --- |
+| Rare and normal roll rules | `src/lib/rare.ts`, `src/lib/normal.ts` |
+| Route search | `src/lib/planner.ts` |
+| Page | `src/App.tsx` |
+| Game data converter | `scripts/build-data.mjs` |
+
+The planner walks forward through the seed track and keeps the cheapest way to reach each position, remembering the last cat so duplicate rerolls (which switch tracks) are always counted. Tests replay every route it finds and compare results with known answers from godfat's tracker.
+
+A GitHub Action refreshes the banner data once a day. If a download looks incomplete or a test fails, the site keeps its last good data and shows its date.
+
+## Run it
+
+```bash
+npm install
+npm run dev
+npm test
+```
+
+## Hosting
+
+Cloudflare Pages. Build command `npm run build`, output folder `dist`.
+
+See [NOTICE.md](NOTICE.md) for credits.

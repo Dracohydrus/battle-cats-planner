@@ -1,0 +1,334 @@
+import { memo, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { daysBetween, effectiveDay, normalBanners, rareBanners, today, type Banner, type GameData } from './lib/data.ts';
+import { findKey, plan, positionLabel, type Find, type Outcome, type Tier } from './lib/planner.ts';
+import { useSession } from './lib/session.ts';
+
+const TAG: Record<Tier, string> = { common: 'Common', rare: 'Rare', super: 'Super', uber: 'Uber', legend: 'Legend' };
+const COLORS = 8;
+const times = (n: number) => (n === 1 ? 'once' : `${n} times`);
+const rollsText = (n: number) => `${n} roll${n === 1 ? '' : 's'}`;
+
+const Badge = ({ n, name }: { n: number; name?: string }) => (
+  <span className={`badge b${n % COLORS}`} title={name}>{n + 1}{name && <span className="sr"> {name}</span>}</span>
+);
+const Star = ({ on }: { on: boolean }) => (
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>
+);
+
+export default function App() {
+  const [mode, setMode] = useState<'rare' | 'normal'>('rare');
+  const [data, setData] = useState<GameData | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = () => {
+    setFailed(false);
+    fetch('./data/banners.json').then((r) => (r.ok ? r.json() : Promise.reject())).then(setData).catch(() => setFailed(true));
+  };
+  useEffect(load, []);
+  const now = data ? effectiveDay(data) : today();
+  const banners = useMemo(() => (data ? rareBanners(data, now) : []), [data, now]);
+  const age = data ? daysBetween(data.updated, today()) : 0;
+  const name = (unit: string) => data?.cats[unit]?.[0] ?? unit;
+
+  return (
+    <>
+      <a className="skip" href="#main">Skip to content</a>
+      <header className="top"><div className="wrap">
+        <h1>Battle Cats roll planner</h1>
+        <p>Compare every banner at once, pick the cat you want and follow the route to it.</p>
+        <div className="tabs" role="group" aria-label="Ticket type">
+          <button aria-pressed={mode === 'rare'} onClick={() => setMode('rare')}>Rare tickets</button>
+          <button aria-pressed={mode === 'normal'} onClick={() => setMode('normal')}>Normal tickets</button>
+        </div>
+      </div></header>
+      <main id="main" className="wrap">
+        {mode === 'rare' && age > 6 && (
+          <p className="notice" role="status">
+            <b>Banner data is from {new Date(`${data!.updated}T00:00`).toLocaleDateString('en', { dateStyle: 'medium' })}.</b> Check the banners match your game before you roll.
+          </p>
+        )}
+        {mode === 'rare' && failed && <p className="notice" role="alert"><b>The banners didn’t load.</b> Check your connection. <button className="link" onClick={load}>Load again</button></p>}
+        {mode === 'rare' && !data && !failed && <p role="status">Loading banners…</p>}
+        {mode === 'rare' && data && <Planner key="rare" id="bcp.rare.v1" seed={1008806155} banners={banners} name={name} defaults={(b) => b.when === 'now'} />}
+        {mode === 'normal' && <Planner key="normal" id="bcp.normal.v1" seed={872526618} banners={normalBanners} name={(u) => u} defaults={(b) => b.id === 'n' || b.id === 'ce'} />}
+      </main>
+      <footer className="wrap">
+        <p>Banner data comes from <a href="https://gitlab.com/godfat/battle-cats-rolls">godfat/battle-cats-rolls</a> (Apache 2.0). Normal ticket pools follow <a href="https://ampuri.github.io/bc-normal-seed-tracking/">Ampuri’s tracker</a>. A fan project, not affiliated with PONOS.</p>
+      </footer>
+    </>
+  );
+}
+
+interface PlannerProps { id: string; seed: number; banners: Banner[]; name: (unit: string) => string; defaults: (b: Banner) => boolean }
+
+function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
+  const { session: s, update, move, undo } = useSession(id, example);
+  const [said, setSaid] = useState('');
+  const isRare = id.includes('rare');
+  const isOn = (b: Banner) => defaults(b) !== s.flipped.includes(b.id);
+  // Numbers and colours stay with a banner whether or not it is switched on.
+  const order = useMemo(() => new Map(banners.map((b, i) => [b.id, i])), [banners]);
+  const selected = useMemo(() => banners.filter(isOn), [banners, s.flipped]); // eslint-disable-line
+  const input = useDeferredValue(useMemo(() => ({ seed: s.seed, last: s.last, count: s.count, selected }), [s.seed, s.last, s.count, selected]));
+  const result = useMemo(() => plan(input.selected.map((b) => b.planner), input.seed, input.count, input.last), [input]);
+  const active = input.selected;
+  const no = (b: Banner) => order.get(b.id)!;
+
+  const goalKey = useMemo(() => {
+    if (!s.goal) return null;
+    let key: string | null = null; let rolls = Infinity;
+    for (const [k, f] of result.best) {
+      if (f.outcome.seedAfter === s.goal.seedAfter && f.outcome.unit === s.goal.unit && active[f.banner].id === s.goal.banner && f.rolls < rolls) { key = k; rolls = f.rolls; }
+    }
+    return key;
+  }, [result, s.goal, active]);
+  const route = useMemo(() => (goalKey ? result.finds.get(goalKey)!() : null), [goalKey, result]);
+
+  const pick = (key: string) => {
+    const f = result.best.get(key)!;
+    update({ goal: { seedAfter: f.outcome.seedAfter, unit: f.outcome.unit, banner: active[f.banner].id } });
+    setSaid(`Route to ${name(f.outcome.unit)} ready: ${rollsText(f.rolls)}.`);
+    requestAnimationFrame(() => document.getElementById('route')?.scrollIntoView({ block: 'nearest' }));
+  };
+  const done = (o: Outcome, rolls: number) => {
+    const got = s.goal && o.seedAfter === s.goal.seedAfter && o.unit === s.goal.unit;
+    move(o.seedAfter, o.lastKey, got ? null : undefined);
+    setSaid(got ? `You got ${name(o.unit)}. Pick your next target when you’re ready.` : `Moved on ${rollsText(rolls)}. Your last cat was ${name(o.unit)}.`);
+  };
+  const want = (unit: string) => update({ wanted: s.wanted.includes(unit) ? s.wanted.filter((u) => u !== unit) : [...s.wanted, unit] });
+
+  /** What rolling once on each banner does to the current target. */
+  const next = useMemo(() => {
+    const rows = active.map((b) => {
+    const o = b.planner.roll(result.seeds, 0, input.last);
+    let safe: boolean | null = null;
+    if (s.goal && route) {
+      if (o.seedAfter === s.goal.seedAfter && o.unit === s.goal.unit) safe = true;
+      else {
+        const reach = Math.min(input.count, Math.ceil(route.path[route.path.length - 1].pos / 2) + 3);
+        const after = plan(active.map((x) => x.planner), o.seedAfter, reach, o.lastKey);
+        safe = [...after.best.values()].some((f) => f.outcome.seedAfter === s.goal!.seedAfter && f.outcome.unit === s.goal!.unit && active[f.banner].id === s.goal!.banner);
+      }
+    }
+    return { on: [b], o, safe };
+    });
+    // Banners that give the same cat and leave you in the same place share a row.
+    const merged = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      const k = `${row.o.unit}|${row.o.seedAfter}|${row.safe}|${row.on[0].planner.finalOnly}`; const held = merged.get(k);
+      if (held) held.on.push(row.on[0]); else merged.set(k, row);
+    }
+    return [...merged.values()];
+  }, [active, result, input, s.goal, route]);
+
+  const finds = useMemo(() => {
+    const rows = [...result.best].filter(([, f]) => {
+      const wanted = s.wanted.includes(f.outcome.unit);
+      return wanted || ((f.outcome.tier === 'uber' || f.outcome.tier === 'legend') && !active[f.banner].planner.finalOnly);
+    });
+    // One row per result, even when several banners or routes reach the same roll.
+    const seen = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      const k = `${row[1].outcome.seedAfter}|${row[1].outcome.unit}`; const held = seen.get(k);
+      if (!held || row[1].rolls < held[1].rolls) seen.set(k, row);
+    }
+    return [...seen.values()].sort((a, b) => a[1].rolls - b[1].rolls || a[1].pos - b[1].pos);
+  }, [result, s.wanted, active]);
+
+  const groups = [['now', 'On now'], ['always', 'Banners'], ['special', 'Special tickets'], ['soon', 'Coming up']] as const;
+  const lastOptions = useMemo(() => [...new Set(banners.flatMap((b) => b.rerollable))].sort((a, b) => name(a).localeCompare(name(b))), [banners]); // eslint-disable-line
+
+  return (
+    <>
+      <p className="sr" role="status">{said}</p>
+      <section className="setup">
+        <div className="fields">
+          <label>Your seed
+            <input id="seed" inputMode="numeric" autoComplete="off" value={s.seed || ''} aria-describedby="seedhelp"
+              onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, '')); if (n <= 4294967295) update({ seed: n, example: false, goal: null }); }} />
+          </label>
+          <label>Last cat you rolled
+            <select id="last" value={s.last} onChange={(e) => update({ last: e.target.value })}>
+              <option value="">{isRare ? 'None, or not a rare' : 'None'}</option>
+              {lastOptions.map((u) => <option key={u} value={u}>{name(u)}</option>)}
+            </select>
+          </label>
+          <label>Look ahead
+            <select id="count" value={s.count} onChange={(e) => update({ count: Number(e.target.value) })}>
+              {[50, 100, 200, 300].map((n) => <option key={n} value={n}>{n} rolls</option>)}
+            </select>
+          </label>
+          <button onClick={() => { undo(); setSaid('Went back one step.'); }} disabled={!s.history.length}>Undo last move</button>
+        </div>
+        <p id="seedhelp" className="hint">
+          {s.example && <b>This is an example seed. </b>}
+          {isRare ? <>Don’t know yours? <a href="https://bc-seek.godfat.org/seek">Find it with godfat’s seed seeker</a>. Your last cat matters because rolling the same rare twice in a row changes what you get.</> : 'Normal tickets use a different seed from rare tickets.'}
+        </p>
+        <div className="banners">
+          {groups.map(([when, title]) => {
+            const list = banners.filter((b) => b.when === when);
+            return list.length > 0 && (
+              <fieldset key={when}><legend>{title}</legend>
+                {list.map((b) => (
+                  <label key={b.id} className={`pickb${isOn(b) ? ' on' : ''}`}>
+                    <input type="checkbox" checked={isOn(b)} onChange={() => update({ flipped: s.flipped.includes(b.id) ? s.flipped.filter((x) => x !== b.id) : [...s.flipped, b.id] })} />
+                    <Badge n={no(b)} /><span>{b.name}{b.planner.guaranteed && <em> 11th roll guaranteed</em>}<small>{b.detail}</small></span>
+                  </label>
+                ))}
+              </fieldset>
+            );
+          })}
+        </div>
+      </section>
+
+      {!s.seed || !active.length ? (
+        <p className="empty">{!s.seed ? 'Enter your seed to see your rolls.' : 'Switch on at least one banner to see your rolls.'}</p>
+      ) : (
+        <>
+          <div className="duo">
+            <section id="route" aria-labelledby="h-route">
+              <h2 id="h-route">{s.goal ? `Route to ${name(s.goal.unit)}` : 'Your route'}</h2>
+              {!s.goal && <p className="hint">Tap any cat below to get step-by-step rolls that end on it.</p>}
+              {s.goal && !route && (
+                <div className="lost" role="alert"><p><b>You can’t reach this one from here.</b> A different roll was made, or its banner is off.</p>
+                  <p><button onClick={undo} disabled={!s.history.length}>Undo last move</button> <button onClick={() => update({ goal: null })}>Clear target</button></p></div>
+              )}
+              {route && <Route route={route} banners={active} no={no} name={name} onDone={done} onClear={() => update({ goal: null })} />}
+            </section>
+            <section aria-labelledby="h-next">
+              <h2 id="h-next">Your very next roll</h2>
+              <ul className="next">
+                {next.map(({ on, o, safe }) => (
+                  <li key={on[0].id} className={safe === false ? 'bad' : safe ? 'good' : ''}>
+                    <span className="who">{on.map((b) => <Badge key={b.id} n={no(b)} name={b.name} />)}</span>
+                    <span className="what"><span className={`tag ${o.tier}`}>{TAG[o.tier]}</span> <b>{name(o.unit)}</b>
+                      {safe != null && <small>{safe ? 'Keeps your route' : `Loses ${name(s.goal!.unit)}`}</small>}
+                    </span>
+                    <button onClick={() => done(o, 1)}>I rolled this<span className="sr">: {name(o.unit)}</span></button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+          <Targets finds={finds} banners={active} all={banners} no={no} name={name} wanted={s.wanted} want={want} pick={pick} goalKey={goalKey} count={input.count} />
+          <Tracks result={result} banners={active} no={no} name={name} count={input.count} pick={pick} goalKey={goalKey} wanted={s.wanted} route={route} />
+        </>
+      )}
+    </>
+  );
+}
+
+function Route({ route, banners, no, name, onDone, onClear }: { route: Find; banners: Banner[]; no: (b: Banner) => number; name: (u: string) => string; onDone: (o: Outcome, rolls: number) => void; onClear: () => void }) {
+  let at = 0;
+  const got = (x: Find['path'][number], j: number, total: number) => <span key={j} className={x.outcome.tier}>{name(x.outcome.unit)}{j < total - 1 ? ', ' : '.'}</span>;
+  return (
+    <>
+      <p className="hint">{rollsText(route.rolls)} in total{route.legs.length > 1 ? `, changing banner ${times(route.legs.length - 1)}` : ' on one banner'}.</p>
+      <ol className="legs">
+        {route.legs.map((leg, i) => {
+          const steps = route.path.slice(at, (at += leg.rolls)); const b = banners[leg.banner]; const end = steps[steps.length - 1].outcome;
+          return (
+            <li key={i}>
+              <p><Badge n={no(b)} /> <b>{leg.guaranteed ? `Do one 11-roll on ${b.name}` : `Roll ${times(leg.rolls)} on ${b.name}`}</b>{b.when !== 'now' && b.detail && <small> ({b.detail})</small>}</p>
+              {steps.length <= 12 ? <p className="gets">You’ll get {steps.map((x, j) => got(x, j, steps.length))}</p> : (
+                <details className="gets"><summary>You’ll get {steps.length} cats, ending on {name(end.unit)}</summary>{steps.map((x, j) => got(x, j, steps.length))}</details>
+              )}
+              {i === 0 && <button className="main" onClick={() => onDone(end, leg.rolls)}>I did this step</button>}
+            </li>
+          );
+        })}
+      </ol>
+      <button className="link" onClick={onClear}>Clear target</button>
+    </>
+  );
+}
+
+type Row = [string, { rolls: number; pos: number; guaranteed: boolean; banner: number; outcome: Outcome }];
+function Targets({ finds, banners, all, no, name, wanted, want, pick, goalKey, count }: { finds: Row[]; banners: Banner[]; all: Banner[]; no: (b: Banner) => number; name: (u: string) => string; wanted: string[]; want: (u: string) => void; pick: (k: string) => void; goalKey: string | null; count: number }) {
+  const [text, setText] = useState(''); const [more, setMore] = useState(false);
+  const units = useMemo(() => new Map([...new Set(all.flatMap((b) => b.units))].map((u) => [name(u).toLowerCase(), u])), [all]); // eslint-disable-line
+  const add = (value: string) => { const u = units.get(value.trim().toLowerCase()); if (u) { if (!wanted.includes(u)) want(u); setText(''); } else setText(value); };
+  const match = text.trim() && [...units.keys()].find((n) => n.includes(text.trim().toLowerCase()));
+  const shown = more ? finds : finds.slice(0, 12);
+  return (
+    <section aria-labelledby="h-finds">
+      <h2 id="h-finds">Best cats coming up</h2>
+      <p className="hint">Fewest rolls first, counting banner changes. Ubers, legends and anything you’ve starred.</p>
+      <div className="wants">
+        <form onSubmit={(e) => { e.preventDefault(); if (match) add(match); }}>
+          <label>Star a cat you want
+            <input id="want" list="units" value={text} placeholder="Type part of a name" autoComplete="off" aria-describedby="wanthelp" onChange={(e) => add(e.target.value)} />
+          </label>
+          <button disabled={!match}>Star</button>
+          <p id="wanthelp" className="hint" role="status">{match ? name(units.get(match)!) : text.trim() ? 'No cat with that name on these banners.' : ''}</p>
+        </form>
+        <datalist id="units">{[...units.values()].map((u) => <option key={u} value={name(u)} />)}</datalist>
+        {wanted.filter((u) => units.has(name(u).toLowerCase())).map((u) => {
+          const soon = finds.find(([, f]) => f.outcome.unit === u);
+          const where = all.filter((b) => b.units.includes(u));
+          return <p key={u} className="wish"><button className="star on" onClick={() => want(u)} aria-label={`Remove star from ${name(u)}`}><Star on /></button>
+            <span><b>{name(u)}</b> {soon ? `in ${rollsText(soon[1].rolls)}` : where.some((b) => banners.includes(b)) ? `not in your next ${count} rolls` : `only on ${where.map((b) => b.name).join(', ')}, switched off`}</span></p>;
+        })}
+      </div>
+      {!finds.length && <p className="empty">No ubers in your next {count} rolls. Look further ahead or switch on another banner.</p>}
+      <ul className="finds">
+        {shown.map(([key, f]) => (
+          <li key={key} className={key === goalKey ? 'goal' : ''}>
+            <button className={`star${wanted.includes(f.outcome.unit) ? ' on' : ''}`} aria-pressed={wanted.includes(f.outcome.unit)} aria-label={`Star ${name(f.outcome.unit)}`} onClick={() => want(f.outcome.unit)}><Star on={wanted.includes(f.outcome.unit)} /></button>
+            <button className="find" onClick={() => pick(key)}>
+              <b>{name(f.outcome.unit)}</b><span className={`tag ${f.outcome.tier}`}>{TAG[f.outcome.tier]}</span>
+              <span className="from"><Badge n={no(banners[f.banner])} /> {banners[f.banner].name}{f.guaranteed && ', 11-roll'}</span>
+              <span className="n">{rollsText(f.rolls)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {finds.length > 12 && <button onClick={() => setMore(!more)}>{more ? 'Show fewer' : `Show all ${finds.length}`}</button>}
+    </section>
+  );
+}
+
+type Plan = ReturnType<typeof plan>;
+const Tracks = memo(function Tracks({ result, banners, no, name, count, pick, goalKey, wanted, route }: { result: Plan; banners: Banner[]; no: (b: Banner) => number; name: (u: string) => string; count: number; pick: (k: string) => void; goalKey: string | null; wanted: string[]; route: Find | null }) {
+  const [big, setBig] = useState(false);
+  const steps = useMemo(() => new Set(route?.path.map((p) => findKey(p.banner, p.pos, p.outcome, p.guaranteed))), [route]);
+  const rows = useMemo(() => Array.from({ length: count }, (_, i) => [cell(i * 2), cell(i * 2 + 1)]), [result, banners, count]); // eslint-disable-line
+  function cell(pos: number) {
+    const lines = new Map<string, { o: Outcome; on: Banner[]; key: string; ok: boolean }>();
+    banners.forEach((b, i) => {
+      const raw = b.planner.roll(result.seeds, pos, '');
+      const options = [raw];
+      const again = b.planner.roll(result.seeds, pos, raw.unit);
+      // Only show the reroll when a real route leads to it.
+      if (again.replaced && result.best.has(findKey(i, pos, again))) options.push(again);
+      for (const o of options) {
+        const key = findKey(i, pos, o); const ok = result.best.has(key);
+        const id = `${o.unit}${o.replaced ? '>' : ''}`; const held = lines.get(id);
+        if (held) { held.on.push(b); if (ok && !held.ok) { held.ok = true; held.key = key; } } else lines.set(id, { o, on: [b], key, ok });
+      }
+    });
+    return { pos, lines: [...lines.values()] };
+  }
+  const isBig = (l: { o: Outcome }) => l.o.tier === 'uber' || l.o.tier === 'legend' || wanted.includes(l.o.unit);
+  const visible = big ? rows.filter((r) => r.some((c) => c.lines.some(isBig))) : rows;
+  const draw = (c: (typeof rows)[number][number]) => (
+    <td key={c.pos}>
+      {c.lines.filter((l) => !big || isBig(l)).map((l) => {
+        const body = <><span className={`dot ${l.o.tier}`} aria-hidden="true" /><span className="nm">{name(l.o.unit)}{isBig(l) && <span className="sr"> {TAG[l.o.tier]}</span>}{l.o.replaced && <small> if {name(l.o.replaced)} repeats</small>}</span>
+          {(l.on.length < banners.length || c.lines.length > 1) && <span className="who">{l.on.map((b) => <Badge key={b.id} n={no(b)} name={b.name} />)}</span>}</>;
+        const cls = `line ${isBig(l) ? l.o.tier : 'quiet'}${l.key === goalKey ? ' target' : steps.has(l.key) ? ' step' : ''}`;
+        return l.ok ? <button key={l.key} className={cls} onClick={() => pick(l.key)}>{body}</button> : <span key={l.key} className={`${cls} off`} title="No route here with these banners">{body}</span>;
+      })}
+    </td>
+  );
+  return (
+    <section aria-labelledby="h-tracks">
+      <h2 id="h-tracks">Every roll, side by side</h2>
+      <p className="hint">You start at 1A. Rolling the same rare twice in a row moves you to the other track. Numbers show which banners give a cat; no number means they all do. Crossed-out cats can’t be reached.</p>
+      <label className="check"><input id="big" type="checkbox" checked={big} onChange={(e) => setBig(e.target.checked)} /> Only show ubers, legends and starred cats</label>
+      <table>
+        <thead><tr><th scope="col"><span className="sr">Roll</span></th><th scope="col">Track A</th><th scope="col">Track B</th></tr></thead>
+        <tbody>{visible.map((r) => <tr key={r[0].pos}><th scope="row">{positionLabel(r[0].pos).slice(0, -1)}</th>{r.map(draw)}</tr>)}</tbody>
+      </table>
+    </section>
+  );
+});
