@@ -1,5 +1,6 @@
 // Turns the public bc-en.yaml from godfat/battle-cats-rolls into the small JSON file the site loads.
 //   node scripts/build-data.mjs                      fetch the latest data
+//   node scripts/build-data.mjs --live               also read the live event list on godfat's site
 //   node scripts/build-data.mjs file.yaml 2025-10-23 use a local file and pretend it is that day
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -12,9 +13,11 @@ import { mergeRepeats } from './merge.mjs';
 
 const SOURCE = 'https://gitlab.com/godfat/battle-cats-rolls/-/raw/master/build/bc-en.yaml';
 // godfat's site passes on the game's own event list, refreshed hourly, so it can be ahead of his repo.
+// His site refuses GitHub's servers (403), so the scheduled job doesn't ask. Get his OK before changing that.
 const LIVE = 'https://bc-seek.godfat.org/seek/en/gatya.tsv';
 const OUT = new URL('../public/data/banners.json', import.meta.url);
-const [file, day] = process.argv.slice(2);
+const wantLive = process.argv.includes('--live');
+const [file, day] = process.argv.slice(2).filter((a) => a !== '--live');
 
 async function load() {
   if (file) return readFile(file, 'utf8');
@@ -42,6 +45,7 @@ async function loadEvents() {
 /** The live event list, or nothing. It's an extra: any problem just leaves us with the repo's files. */
 async function loadLive() {
   if (file) return process.env.LIVE_FILE ? [await readFile(process.env.LIVE_FILE, 'utf8')] : [];
+  if (!wantLive) return [];
   try {
     const response = await fetch(LIVE, { signal: AbortSignal.timeout(20000) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);

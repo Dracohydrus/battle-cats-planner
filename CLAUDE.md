@@ -51,7 +51,7 @@ If the site can't be reached, clone `https://gitlab.com/godfat/battle-cats-rolls
 
 The **Update banners** action checks every three hours and can be run by hand from the Actions tab. Its 2026-12-23 run matched godfat's list. GitHub skipped the scheduled run on 2026-12-24, which is why it no longer runs just once a day.
 
-Banner data has two parts. **Which banners run and when** comes from the event files in godfat's repo, plus the live event list his site passes on (`LIVE` in `scripts/build-data.mjs`), which is there before he commits it. **Which cats are in a banner** comes from the game app, through his `bc-en.yaml`. A banner whose cats we don't have is left out with a warning, never guessed. If the live list can't be read, the repo is enough. `LIVE_FILE=<file.tsv>` tests a local live list. `rareEvents` matched godfat's own reading on 2,208 of 2,209 banners; the other is from 2018.
+Banner data has two parts. **Which banners run and when** comes from the event files in godfat's repo. `npm run data:live` also reads the live event list his site passes on, which can be there before he commits it. His site answers GitHub's servers with a 403 (seen 2026-12-24), so the scheduled job doesn't use it. Don't work around that; ask him first. **Which cats are in a banner** comes from the game app, through his `bc-en.yaml`. A banner whose cats we don't have is left out with a warning, never guessed. If the live list can't be read, the repo is enough. `LIVE_FILE=<file.tsv>` tests a local live list. `rareEvents` matched godfat's own reading on 2,208 of 2,209 banners; the other is from 2018.
 
 ## Known gaps
 

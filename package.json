@@ -11,7 +11,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "node --test src/lib/*.test.ts",
-    "data": "node scripts/build-data.mjs"
+    "data": "node scripts/build-data.mjs",
+    "data:live": "node scripts/build-data.mjs --live"
   },
   "dependencies": {
     "react": "^19.3.1",
