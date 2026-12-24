@@ -1,10 +1,12 @@
 name: Update banners
 on:
   schedule:
-    - cron: '17 11 * * *'
+    # GitHub can delay or skip a scheduled run, so check four times a day.
+    - cron: '23 1,7,13,19 * * *'
   workflow_dispatch:
 permissions:
   contents: write
+concurrency: update-banners-${{ github.ref }}
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -22,4 +24,6 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'Update banner data' -- public/data
+          # Someone may have pushed while this was running.
+          git pull --rebase
           git push

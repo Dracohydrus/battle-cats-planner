@@ -27,7 +27,7 @@ Everything runs in the browser. There is no backend or database.
 
 The planner walks forward through the seed track and keeps the cheapest way to reach each position, remembering the last cat so duplicate rerolls (which switch tracks) are always counted. Tests replay every route it finds and compare results with known answers from godfat's tracker.
 
-A GitHub Action refreshes the banner data once a day. If a download looks incomplete or a test fails, the site keeps its last good data and shows its date.
+A GitHub Action checks for new banner data four times a day. To check right away, open **Actions**, then **Update banners**, then **Run workflow**. If a download looks incomplete or a test fails, the site keeps its last good data and shows its date.
 
 ## Run it
 

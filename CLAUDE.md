@@ -23,7 +23,7 @@ Cloudflare Pages project `battle-cats-planner`, at https://battle-cats-planner.p
 - `src/lib/prng.ts`, `rare.ts`, `normal.ts`: roll rules, carried over from the older `battle-cats-seed-tracker` repo
 - `src/lib/planner.ts`: route search. `src/lib/data.ts`: JSON to banners. `src/lib/session.ts`: saved state
 - `src/App.tsx`, `src/styles.css`: the page
-- `scripts/build-data.mjs`, `scripts/merge.mjs`, `scripts/events.mjs`, `.github/workflows/update-banners.yml`: daily data
+- `scripts/build-data.mjs`, `scripts/merge.mjs`, `scripts/events.mjs`, `.github/workflows/update-banners.yml`: banner data
 
 ## Rules that are easy to break
 
@@ -49,7 +49,7 @@ Cloudflare Pages project `battle-cats-planner`, at https://battle-cats-planner.p
 
 If the site can't be reached, clone `https://gitlab.com/godfat/battle-cats-rolls` and run its engine (`lib/battle-cats-rolls/gacha.rb`) with its own `build/bc-en.yaml`. Step-ups were checked this way at commit `c509d5d`: all 91 English step-up banners, 67,876 guaranteed results, no differences. A sample is in the tests.
 
-The daily **Update banners** action ran for real on 2026-12-23 and its current banners matched godfat's list.
+The **Update banners** action checks godfat's repo four times a day and can be run by hand from the Actions tab. Its 2026-12-23 run matched godfat's list. GitHub skipped the scheduled run on 2026-12-24, which is why it no longer runs just once a day.
 
 ## Known gaps
 
