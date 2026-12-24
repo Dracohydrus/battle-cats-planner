@@ -9,6 +9,8 @@ export interface Session {
   /** Cats still to collect on one shared route. Null when not doing that. */
   goals: string[] | null;
   history: { seed: number; last: string; goals?: string[] }[];
+  /** Rolls in the pretend guarantee shown by the preview. Missing means off. */
+  preview?: number;
 }
 
 /**

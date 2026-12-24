@@ -1,6 +1,6 @@
 import { memo, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { STEP_UP_ROLLS, daysBetween, effectiveNow, normalBanners, rareBanners, today, type Banner, type GameData } from './lib/data.ts';
-import { MAX_TARGETS, findKey, plan, planAll, positionLabel, type Find, type Outcome, type Tier, type Trip } from './lib/planner.ts';
+import { MAX_TARGETS, findKey, plan, planAll, positionLabel, previewUber, type Find, type Outcome, type Tier, type Trip } from './lib/planner.ts';
 import { LOOKS, SHADES, isSwitchedOn, switchBanner, useClosed, useMode, useSession, useTheme } from './lib/session.ts';
 
 const TAG: Record<Tier, string> = { common: 'Common', rare: 'Rare', super: 'Super', uber: 'Uber', legend: 'Legend' };
@@ -316,6 +316,9 @@ function Planner({ id, seed: example, banners, name, defaults }: PlannerProps) {
           <Fold {...fold('cats')} title="Best cats coming up">
           <Targets finds={finds} banners={active} all={banners} no={no} name={name} wanted={s.wanted} want={want} pick={pick} aims={aims.rolls} count={input.count} planStars={planStars} following={s.goals} />
           </Fold>
+          {isRare && <Fold {...fold('sure')} title="Guaranteed uber preview" note={s.preview ? 'on' : 'off'}>
+          <Preview result={result} banners={active} no={no} name={name} count={input.count} last={input.last} rolls={s.preview ?? 0} setRolls={(preview) => update({ preview })} />
+          </Fold>}
           <Fold {...fold('tracks')} title="Every roll, side by side">
           <Tracks result={result} banners={active} no={no} name={name} count={input.count} pick={pick} aims={aims.keys} wanted={s.wanted} route={route} />
           </Fold>
@@ -410,6 +413,50 @@ function Targets({ finds, banners, all, no, name, wanted, want, pick, aims, coun
 }
 
 type Plan = ReturnType<typeof plan>;
+/** What a guaranteed uber would be on banners that may not have one. Kept out of the routes, so it can't affect them. */
+const Preview = memo(function Preview({ result, banners, no, name, count, last, rolls, setRolls }: { result: Plan; last: string; banners: Banner[]; no: (b: Banner) => number; name: (u: string) => string; count: number; rolls: number; setRolls: (n: number) => void }) {
+  const [more, setMore] = useState(false);
+  const usable = banners.flatMap((b, i) => (b.planner.uberAt ? [{ b, i }] : []));
+  const pretend = usable.filter(({ b }) => !b.planner.guaranteed);
+  const cell = (pos: number) => usable.flatMap(({ b, i }) => {
+    const first = b.planner.roll(result.seeds, pos, pos ? '' : last);
+    const starts = [first];
+    if (pos) { const again = b.planner.roll(result.seeds, pos, first.unit); if (again.replaced) starts.push(again); }
+    // Only show places a real route can start from.
+    return starts.filter((o) => result.best.has(findKey(i, pos, o))).flatMap((o) => {
+      const o2 = previewUber(b.planner, b.planner.guaranteed?.rolls ?? rolls, result.seeds, pos, o.replaced ?? (pos ? '' : last));
+      return o2 ? [{ b, o: o2, repeat: pos ? o.replaced : undefined }] : [];
+    });
+  });
+  const draw = (pos: number) => (
+    <td key={pos}>{cell(pos).map(({ b, o, repeat }) => (
+      <span key={`${b.id}${repeat ?? ''}`} className="line sure"><Badge n={no(b)} name={b.name} /><span className="nm">{name(o.unit)}{repeat && <small> if {name(repeat)} repeats</small>}</span></span>
+    ))}</td>
+  );
+  const length = more ? count : 10;
+  return (
+    <>
+      <p className="hint">See which uber a guaranteed roll would end on, even when the banner doesn’t have one. Real guarantees show up in your routes by themselves.</p>
+      <div className="fields"><label>Pretend banners have
+        <select id="preview" value={rolls} onChange={(e) => setRolls(Number(e.target.value))}>
+          <option value={0}>Nothing (off)</option>
+          <option value={11}>A guaranteed 11-roll</option>
+          <option value={STEP_UP_ROLLS}>A step-up (3 + 5 + 7)</option>
+        </select>
+      </label></div>
+      {rolls > 0 && (usable.length ? <>
+        <p className="notice"><b>{pretend.length ? 'These guarantees are pretend.' : 'These banners really are guaranteed.'}</b> {pretend.length > 0 && 'You only get this uber if the game says the banner is guaranteed. '}{pretend.length > 0 && pretend.length < usable.length && `Really guaranteed: ${listOf(usable.filter(({ b }) => b.planner.guaranteed).map(({ b }) => b.name))}. `}Your routes don’t use this list.</p>
+        <p className="hint">Find where you’d start. You’re at 1A now. The cat is the last one you’d get if you did every roll on that banner.</p>
+        <table>
+          <thead><tr><th scope="col"><span className="sr">Start at roll</span></th><th scope="col">Start on track A</th><th scope="col">Start on track B</th></tr></thead>
+          <tbody>{Array.from({ length }, (_, r) => <tr key={r}><th scope="row">{r + 1}</th>{draw(r * 2)}{draw(r * 2 + 1)}</tr>)}</tbody>
+        </table>
+        <p className="all"><button onClick={() => setMore(!more)}>{more ? 'Show fewer' : `Show all ${count} rolls`}</button></p>
+      </> : <p className="empty">Switch on a regular banner to see its guaranteed ubers.</p>)}
+    </>
+  );
+});
+
 const Tracks = memo(function Tracks({ result, banners, no, name, count, pick, aims, wanted, route }: { result: Plan; banners: Banner[]; no: (b: Banner) => number; name: (u: string) => string; count: number; pick: (k: string) => void; aims: Set<string>; wanted: string[]; route: Pick<Find, 'path'> | null }) {
   const [big, setBig] = useState(false);
   const steps = useMemo(() => new Set(route?.path.map((p) => findKey(p.banner, p.pos, p.outcome, p.guaranteed))), [route]);

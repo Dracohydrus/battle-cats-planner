@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { findKey, normalBanner, plan, planAll, positionLabel, rareBanner, type PlannerBanner } from './planner.ts';
+import { findKey, normalBanner, plan, planAll, positionLabel, previewUber, rareBanner, type PlannerBanner } from './planner.ts';
 import { STEP_UP_ROLLS, guaranteedRolls } from './data.ts';
 import { buildBannerDraws, type BannerPool } from './rare.ts';
 import { NORMAL_BANNERS, buildNormalBannerDraws } from './normal.ts';
@@ -62,6 +62,20 @@ describe('guaranteed 11 rolls, checked against godfat', () => {
   it('2A gives Mighty Bomburr and continues at 12B', () => {
     const o = from(2);
     assert.deepEqual([o.unit, positionLabel(o.next), o.seedAfter], ['307', '12B', 2645304107]);
+  });
+});
+
+describe('guaranteed uber preview', () => {
+  it('gives godfat\'s answers on a banner without a guarantee', () => {
+    const { seeds } = plan([one], SEED, 40);
+    assert.equal(one.guaranteed, undefined);
+    const see = (pos: number) => { const o = previewUber(one, 11, seeds, pos, '')!; return [o.unit, positionLabel(o.next), o.seedAfter]; };
+    assert.deepEqual([see(1), see(2)], [['418', '12A', 2694800695], ['307', '12B', 2645304107]]);
+    assert.equal(previewUber(one, 11, seeds, seeds.length - 4, ''), null);
+  });
+  it('never adds a guaranteed uber to a route', () => {
+    assert.ok([...plan([one], SEED, 40).best.values()].every((f) => !f.guaranteed));
+    assert.equal(rareBanner({ id: 'p', pool: POOL, finalOnly: true }).uberAt, undefined);
   });
 });
 

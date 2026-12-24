@@ -36,6 +36,7 @@ Cloudflare Pages project `battle-cats-planner`, at https://battle-cats-planner.p
 - Pool order and repeated ids in the data matter, because the slot number picks the cat. Never sort or dedupe pools.
 - A guaranteed 11-roll is 10 normal rolls, then an uber picked with the next position's rarity seed. It moves 1 half step.
 - A step-up is 15 rolls (3 + 5 + 7) that must be done back to back: 14 normal rolls, then an uber picked the same way. If a banner is also marked guaranteed, 11 wins, as in godfat's code.
+- The guaranteed uber preview (`previewUber`, `Preview` in `App.tsx`) pretends banners are guaranteed. It's off by default and must stay out of `plan` and `planAll`, or "Keeps your route" could be wrong. Banners that really are guaranteed keep their own roll count in it.
 - Platinum and legend tickets are only allowed as the last roll of a route.
 - `planAll` finds one route to several starred cats (up to `MAX_TARGETS`): most cats first, then fewest rolls, then fewest banner changes. A test compares it with trying every possible route, so keep that test when changing its shortcuts.
 - A shared route lives in `goals` in the session. It replans after every roll, and undo puts collected cats back.
@@ -47,7 +48,7 @@ Cloudflare Pages project `battle-cats-planner`, at https://battle-cats-planner.p
 
 `https://bc.godfat.org/tracks?seed=<seed>&event=<banner id>&count=10`, with `&force_guaranteed=11` for guaranteed rolls. Banner ids are the `id` values in `public/data/banners.json`. Checked so far: seed 2263031574 on `2019-11-27_377` (rerolls and guaranteed, in the tests) and seed 1008806155 on `2025-10-23_939` (first 20 raw rolls, by hand).
 
-If the site can't be reached, clone `https://gitlab.com/godfat/battle-cats-rolls` and run its engine (`lib/battle-cats-rolls/gacha.rb`) with its own `build/bc-en.yaml`. Step-ups were checked this way at commit `c509d5d`: all 91 English step-up banners, 67,876 guaranteed results, no differences. A sample is in the tests.
+If the site can't be reached, clone `https://gitlab.com/godfat/battle-cats-rolls` and run its engine (`lib/battle-cats-rolls/gacha.rb`) with its own `build/bc-en.yaml`. Step-ups were checked this way at commit `c509d5d`: all 91 English step-up banners, 67,876 guaranteed results, no differences. A sample is in the tests. On 2026-12-24 all 417 English 11-roll banners (58,689 results) and the preview on every current banner (44,432 results) matched too.
 
 The **Update banners** action checks every three hours and can be run by hand from the Actions tab. Its 2026-12-23 run matched godfat's list. GitHub skipped the scheduled run on 2026-12-24, which is why it no longer runs just once a day.
 

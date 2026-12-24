@@ -89,3 +89,4 @@ section[tabindex]{scroll-margin-top:12px}section[tabindex]:focus{outline:none}
 .looks input{position:absolute;opacity:0;width:1px;height:1px}.looks .shades label{justify-content:center}.looks .close{width:100%;margin-top:16px}
 .swatch{flex:none;width:22px;height:22px;border-radius:50%;background:var(--main);border:2px solid var(--edge)}
 @media(max-width:560px){.look span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+.line.sure{border:2px dashed var(--soft);margin-block:3px}

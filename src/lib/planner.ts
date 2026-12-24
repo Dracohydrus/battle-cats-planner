@@ -27,6 +27,8 @@ export interface PlannerBanner {
   roll(seeds: number[], pos: number, last: string): Outcome;
   /** Position of the guaranteed uber once the first rolls are done. */
   guaranteed?: { rolls: number; pick(seeds: number[], pos: number): Outcome };
+  /** The same pick for any banner with ubers, guaranteed or not. Only the preview uses it, never a route. */
+  uberAt?(seeds: number[], pos: number): Outcome;
   /** Special tickets are too valuable to spend just to move along the track. */
   finalOnly?: boolean;
   /** Exact ISO times, used so a route never goes back to a banner that has ended. */
@@ -42,8 +44,16 @@ export function rareBanner(
   opts: Pick<PlannerBanner, 'id' | 'finalOnly' | 'start' | 'end'> & { pool: BannerPool; guaranteedRolls?: number },
 ): PlannerBanner {
   const { pool, guaranteedRolls, ...rest } = opts;
+  const uberAt = (seeds: number[], pos: number): Outcome => ({
+    unit: String(pool.ubers[seeds[pos] % pool.ubers.length]),
+    tier: 'uber',
+    next: pos + 1,
+    seedAfter: seeds[pos],
+    lastKey: '',
+  });
   return {
     ...rest,
+    ...(pool.ubers.length && !rest.finalOnly && { uberAt }),
     roll(seeds, pos, last) {
       const raw = rollFromSeeds(seeds[pos], seeds[pos + 1], pool);
       const unit = String(raw.catId ?? '?');
@@ -58,19 +68,21 @@ export function rareBanner(
       return { unit, tier, next: pos + 2, seedAfter: raw.catSeed, lastKey: tier === 'rare' ? unit : '' };
     },
     guaranteed:
-      guaranteedRolls && pool.ubers.length
-        ? {
-            rolls: guaranteedRolls,
-            pick: (seeds, pos) => ({
-              unit: String(pool.ubers[seeds[pos] % pool.ubers.length]),
-              tier: 'uber',
-              next: pos + 1,
-              seedAfter: seeds[pos],
-              lastKey: '',
-            }),
-          }
-        : undefined,
+      guaranteedRolls && pool.ubers.length ? { rolls: guaranteedRolls, pick: uberAt } : undefined,
   };
+}
+
+/** The uber a guaranteed multi-roll would end on, if it started at `pos` right after `last`. Null past the known seeds. */
+export function previewUber(banner: PlannerBanner, rolls: number, seeds: number[], pos: number, last: string): Outcome | null {
+  let at = pos;
+  let held = last;
+  for (let i = 1; i < rolls; i++) {
+    if (at + 1 >= seeds.length) return null;
+    const o = banner.roll(seeds, at, held);
+    at = o.next;
+    held = o.lastKey;
+  }
+  return at < seeds.length && banner.uberAt ? banner.uberAt(seeds, at) : null;
 }
 
 export function normalBanner(def: NormalBannerDef): PlannerBanner {
