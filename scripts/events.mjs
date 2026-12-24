@@ -13,16 +13,29 @@ export function instant(date, time = '1100') {
 const isEvent = (row, type) => row[8] === type && /^\d{8}$/.test(row[0]) && /^\d{8}$/.test(row[2]);
 const poolOf = (row) => row.slice(10 + (Number(row[9]) - 1) * 15).slice(0, 15);
 
-/** Exact start and end of each rare banner, by godfat's id with the end date added. Later files win. */
-export function rareTimes(files) {
-  const times = new Map();
+const dash = (d) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+
+/**
+ * Every rare banner in the event files, by godfat's id (start date and banner number). Later files win.
+ * Reads the same columns and makes the same choices as godfat's tsv_reader.rb.
+ */
+export function rareEvents(files) {
+  const events = new Map();
   for (const text of files) for (const line of text.split('\n')) {
     const row = line.split('\t');
     if (!isEvent(row, '1')) continue;
-    const dash = (d) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
-    times.set(`${dash(row[0])}_${poolOf(row)[0]}|${dash(row[2])}`, { start: instant(row[0], row[1]), end: instant(row[2], row[3]) });
+    const pool = poolOf(row);
+    if (pool.length < 15 || !(Number(pool[0]) > 0)) continue;
+    const [rare, supa, uber, legend] = [6, 8, 10, 12].map((i) => Number(pool[i]));
+    const days = (Date.parse(dash(row[2])) - Date.parse(dash(row[0]))) / 864e5;
+    const platinum = uber === 10000 ? 'platinum' : uber + legend === 10000 ? (days >= 365 ? 'legend' : 'dl-100m') : null;
+    events.set(`${dash(row[0])}_${pool[0]}`, {
+      id: Number(pool[0]), name: pool[14].trim(), rare, supa, uber, from: dash(row[0]), to: dash(row[2]),
+      start: instant(row[0], row[1]), end: instant(row[2], row[3]),
+      ...((Number(pool[3]) & 4) === 4 && { step_up: true }), ...(Number(pool[11]) > 0 && { guaranteed: true }), ...(platinum && { platinum }),
+    });
   }
-  return times;
+  return events;
 }
 
 /**

@@ -7,10 +7,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as yaml from 'js-yaml';
 import { NORMAL_BANNERS } from '../src/lib/normal.ts';
-import { instant, normalSchedule, rareTimes } from './events.mjs';
+import { instant, normalSchedule, rareEvents } from './events.mjs';
 import { mergeRepeats } from './merge.mjs';
 
 const SOURCE = 'https://gitlab.com/godfat/battle-cats-rolls/-/raw/master/build/bc-en.yaml';
+// godfat's site passes on the game's own event list, refreshed hourly, so it can be ahead of his repo.
+const LIVE = 'https://bc-seek.godfat.org/seek/en/gatya.tsv';
 const OUT = new URL('../public/data/banners.json', import.meta.url);
 const [file, day] = process.argv.slice(2);
 
@@ -37,6 +39,21 @@ async function loadEvents() {
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
+/** The live event list, or nothing. It's an extra: any problem just leaves us with the repo's files. */
+async function loadLive() {
+  if (file) return process.env.LIVE_FILE ? [await readFile(process.env.LIVE_FILE, 'utf8')] : [];
+  try {
+    const response = await fetch(LIVE, { signal: AbortSignal.timeout(20000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const text = await response.text();
+    if (!rareEvents([text]).size) throw new Error('no banners in it');
+    return [text];
+  } catch (error) {
+    console.log(`::warning::The live event list wasn't used (${error.message}).`);
+    return [];
+  }
+}
+
 const iso = (d) => (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10);
 const data = yaml.load(await load());
 // A changed or cut-off file must stop here, so the site keeps its last good data.
@@ -47,14 +64,15 @@ if (Object.keys(data?.cats ?? {}).length < 500 || Object.keys(data?.events ?? {}
 const today = day ?? new Date().toISOString().slice(0, 10);
 const cutoff = new Date(Date.parse(today) - 14 * 864e5).toISOString().slice(0, 10);
 const now = day ? instant(day) : new Date().toISOString();
-const files = await loadEvents();
-const times = rareTimes(files);
-if (!times.size) throw new Error('The event files look empty, so nothing was written.');
-const all = Object.entries(data.events).map(([key, e]) => {
-  const [from, to] = [iso(e.start_on), iso(e.end_on)];
-  const exact = times.get(`${key}|${to}`);
-  if (!exact && to >= cutoff) console.log(`::warning::No exact times for ${key}, so 11:00 is assumed.`);
-  return { key, ...e, start: exact?.start ?? instant(from), end: exact?.end ?? instant(to) };
+const repo = await loadEvents();
+if (!rareEvents(repo).size) throw new Error('The event files look empty, so nothing was written.');
+// The live list goes last, because later files win.
+const files = [...repo, ...await loadLive()];
+const events = rareEvents(files);
+const all = [...new Set([...Object.keys(data.events), ...events.keys()])].map((key) => {
+  const [e, exact] = [data.events[key], events.get(key)];
+  if (!exact && iso(e.end_on) >= cutoff) console.log(`::warning::No exact times for ${key}, so 11:00 is assumed.`);
+  return exact ? { key, ...exact } : { key, ...e, start: instant(iso(e.start_on)), end: instant(iso(e.end_on)) };
 });
 // Platinum and Legend capsules are listed as ending in 2030, so only the newest one that has started is real.
 const newest = (kind) => all.filter((e) => e.platinum === kind && e.start <= now).sort((a, b) => b.start.localeCompare(a.start))[0];
@@ -68,13 +86,16 @@ const cats = {};
 const RARITY = { 2: 'rares', 3: 'supers', 4: 'ubers', 5: 'legends' };
 const banners = mergeRepeats(picked.flatMap((e) => {
   const gacha = data.gacha[e.id];
-  if (!gacha) return [];
+  // Cats only come with an app update, so a brand new banner can be announced before we know what's in it.
+  if (!gacha || gacha.cats.some((id) => !RARITY[data.cats[id]?.rarity])) {
+    console.log(`::warning::${e.key} (${e.name}) was left out, because its cats aren't in godfat's data yet.`);
+    return [];
+  }
   // Order and repeats matter: the slot number picks the cat.
   const pool = { rares: [], supers: [], ubers: [], legends: [] };
   for (const id of gacha.cats) {
     const cat = data.cats[id];
     const slot = RARITY[cat?.rarity];
-    if (!slot) continue;
     pool[slot].push(id);
     cats[id] = cat.name;
   }

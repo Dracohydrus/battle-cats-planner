@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 // @ts-expect-error plain JavaScript shared with the data script
-import { instant, normalSchedule, rareTimes } from '../../scripts/events.mjs';
+import { instant, normalSchedule, rareEvents } from '../../scripts/events.mjs';
 import { normalBanners, rareBanners, type GameData } from './data.ts';
 import { NORMAL_BANNERS } from './normal.ts';
 import { isSwitchedOn, switchBanner } from './session.ts';
@@ -39,7 +39,26 @@ describe('exact switch times', () => {
     assert.equal(eastern(instant('2026-07-10', '1100')), '12 PM');
     assert.equal(instant('20270101', '000'), '2027-01-01T05:00:00.000Z');
     const cells = row('20261223', '20270101', 1089, [7000, 2500, 500, 0, 0], '1').split('\t'); cells[3] = '000';
-    assert.deepEqual([...rareTimes([cells.join('\t')])], [['2026-12-23_1089|2027-01-01', { start: '2026-12-23T16:00:00.000Z', end: '2027-01-01T05:00:00.000Z' }]]);
+const [[key, e]] = [...rareEvents([cells.join('\t')])];
+    assert.deepEqual([key, e.start, e.end], ['2026-12-23_1089', '2026-12-23T16:00:00.000Z', '2027-01-01T05:00:00.000Z']);
+  });
+  it('reads rare banners the way godfat does, with later files winning', () => {
+    const line = (r: number[], end = '20261225', set: Record<number, string> = {}) => {
+      const cells = row('20261218', end, 1086, r, '1').split('\t');
+      // The banner sits in the second pool, so its columns start at 25.
+      for (const [i, v] of Object.entries(set)) cells[25 + Number(i)] = v;
+      return cells.join('\t');
+    };
+    const read = (...files: string[]) => rareEvents(files).get('2026-12-18_1086');
+    const usual = [0, 7000, 2500, 500, 0];
+    const plain = read(line(usual));
+    assert.deepEqual([plain.id, plain.rare, plain.supa, plain.uber, plain.guaranteed, plain.step_up, plain.platinum], [1086, 7000, 2500, 500, undefined, undefined, undefined]);
+    assert.equal(read(line(usual, '20261225', { 11: '1' })).guaranteed, true);
+    assert.equal(read(line(usual, '20261225', { 3: '4' })).step_up, true);
+    assert.equal(read(line([0, 0, 0, 10000, 0])).platinum, 'platinum');
+    assert.equal(read(line([0, 0, 0, 9500, 500], '20300101')).platinum, 'legend');
+    assert.equal(read(line(usual), line(usual, '20261228')).to, '2026-12-28');
+    assert.equal(rareEvents(['<html>Sorry</html>']).size, 0);
   });
   it('hands over between banners at that moment, and keeps only the newest special set', () => {
     const b = (id: string, start: string, end: string, special?: 'platinum') => ({ id, series: null, text: id, start: instant(start), end: instant(end), rate: [7000, 2500, 500] as [number, number, number], rares: [1], supers: [2], ubers: [3], legends: [], ...(special && { special }) });

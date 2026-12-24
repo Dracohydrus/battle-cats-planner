@@ -1,8 +1,8 @@
 name: Update banners
 on:
   schedule:
-    # GitHub can delay or skip a scheduled run, so check four times a day.
-    - cron: '23 1,7,13,19 * * *'
+    # GitHub can delay or skip a scheduled run, so check every three hours.
+    - cron: '23 */3 * * *'
   workflow_dispatch:
 permissions:
   contents: write
